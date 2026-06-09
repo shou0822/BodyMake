@@ -1,0 +1,2256 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>FIT - 統合フィットネス記録</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Yu Gothic UI', sans-serif; background: #0a0a0a; }
+    #root { max-width: 430px; margin: 0 auto; min-height: 100vh; background: #0a0a0a; }
+    button { -webkit-tap-highlight-color: transparent; }
+    input:focus { outline: 2px solid #0088ff; outline-offset: -1px; }
+    input[type=number]::-webkit-inner-spin-button,
+    input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+    input[type=number] { -moz-appearance: textfield; }
+    input[type=date] { color-scheme: dark; }
+    ::-webkit-scrollbar { width: 0; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+<div id="root"></div>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<script type="text/babel" data-presets="react" data-type="module">
+import React, { useState, useRef, useEffect } from 'https://esm.sh/react@18';
+import { createRoot } from 'https://esm.sh/react-dom@18/client';
+
+/* ════════════════════════════════════════════════════════════════
+   定数
+   ════════════════════════════════════════════════════════════════ */
+const EXERCISES = {
+  '胸':  ['ベンチプレス','インクラインベンチプレス','デクラインベンチプレス','ダンベルフライ','ケーブルクロスオーバー','プッシュアップ','ディップス'],
+  '背中': ['デッドリフト','懸垂','ラットプルダウン','シーテッドロウ','バーベルロウ','ダンベルロウ','フェイスプル'],
+  '肩':  ['ミリタリープレス','ダンベルショルダープレス','サイドレイズ','フロントレイズ','リアデルトフライ','アーノルドプレス','アップライトロウ'],
+  '脚':  ['スクワット','レッグプレス','ルーマニアンデッドリフト','レッグカール','レッグエクステンション','カーフレイズ','ブルガリアンスクワット'],
+  '腕':  ['バーベルカール','ダンベルカール','ハンマーカール','プリーチャーカール','トライセプスプッシュダウン','スカルクラッシャー','ナローグリップベンチ'],
+  '腹':  ['クランチ','レッグレイズ','プランク','ロシアンツイスト','アブローラー','ケーブルクランチ','ハンギングレッグレイズ'],
+};
+const BIG3 = ['ベンチプレス','スクワット','デッドリフト'];
+const MUSCLE_COLOR = {'胸':'#ff6b6b','背中':'#4ecdc4','肩':'#45b7d1','脚':'#96ceb4','腕':'#feca57','腹':'#ff9ff3'};
+const WDAYS = ['日','月','火','水','木','金','土'];
+const GOAL_ADVICE = {
+  '増量':   '高重量・低回数（3〜6回）を意識しましょう',
+  '減量':   '中重量・高回数（12〜15回）を意識しましょう',
+  '筋力向上': '最大重量の更新を目指しましょう',
+  '維持':   '現在のトレーニングを継続しましょう',
+};
+const ACTIVITY_FACTORS = { '低い': 1.2, '普通': 1.375, '高い': 1.55, '非常に高い': 1.725 };
+const MEAL_TYPES = ['朝食','昼食','夕食','間食'];
+const MEAL_ICON  = {'朝食':'🌅','昼食':'☀️','夕食':'🌙','間食':'🍰'};
+
+/* ════════════════════════════════════════════════════════════════
+   ストレージキー（既存アプリと衝突しない専用キー）
+   ════════════════════════════════════════════════════════════════ */
+const WORKOUT_KEY = 'fit_workout_records';
+const BODY_KEY    = 'fit_body_info';
+const MEAL_KEY    = 'fit_meal_records';
+const WEIGHT_KEY  = 'fit_weight_records';
+const APIKEY_KEY  = 'fit_api_key';
+const CUSTOM_KEY  = 'fit_custom_exercises';
+
+/* ════════════════════════════════════════════════════════════════
+   デザイントークン
+   ════════════════════════════════════════════════════════════════ */
+const C = {
+  bg:      '#0a0a0a',
+  card:    '#111111',
+  card2:   '#1a1a1a',
+  border:  '#222222',
+  border2: '#333333',
+  accent:  '#0088ff',
+  accentD: '#0055aa',
+  text:    '#ffffff',
+  sub:     '#888888',
+  danger:  '#ff4444',
+  success: '#00aaff',
+};
+
+/* ════════════════════════════════════════════════════════════════
+   ストレージ ユーティリティ
+   ════════════════════════════════════════════════════════════════ */
+const loadJSON = (key, fallback) => {
+  try { const v = JSON.parse(localStorage.getItem(key)); return v == null ? fallback : v; }
+  catch { return fallback; }
+};
+const saveJSON = (key, val) => localStorage.setItem(key, JSON.stringify(val));
+
+const loadWorkout = () => loadJSON(WORKOUT_KEY, {});
+const saveWorkout = r => saveJSON(WORKOUT_KEY, r);
+const loadBody    = () => loadJSON(BODY_KEY, {});
+const saveBody    = b => saveJSON(BODY_KEY, b);
+const loadCustom  = () => loadJSON(CUSTOM_KEY, {});
+const saveCustom  = c => saveJSON(CUSTOM_KEY, c);
+const loadMeals   = () => loadJSON(MEAL_KEY, []);
+const saveMeals   = m => saveJSON(MEAL_KEY, m);
+const loadWeights = () => loadJSON(WEIGHT_KEY, {});
+const saveWeights = w => saveJSON(WEIGHT_KEY, w);
+const loadApiKey  = () => loadJSON(APIKEY_KEY, '');
+const saveApiKey  = k => saveJSON(APIKEY_KEY, k);
+
+/* ════════════════════════════════════════════════════════════════
+   汎用 ユーティリティ
+   ════════════════════════════════════════════════════════════════ */
+const toDS    = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const fmtDate = s => { const d=new Date(s+'T00:00:00'); return `${d.getMonth()+1}月${d.getDate()}日（${WDAYS[d.getDay()]}）`; };
+const fmtMonth = s => { const [y,m] = s.split('-'); return `${y}年${parseInt(m)}月`; };
+const clone   = r => JSON.parse(JSON.stringify(r));
+const calcVol = dayRec => Object.values(dayRec).reduce((s, sets) =>
+  s + sets.reduce((ss, set) => ss + (set.weight||0)*(set.reps||0), 0), 0);
+
+const EX_TO_MUSCLE = {};
+Object.entries(EXERCISES).forEach(([m, exs]) => exs.forEach(ex => { EX_TO_MUSCLE[ex] = m; }));
+const buildExToMuscle = custom => {
+  const map = { ...EX_TO_MUSCLE };
+  Object.entries(custom).forEach(([m, exs]) => exs.forEach(ex => { map[ex] = m; }));
+  return map;
+};
+const mergeExercises = custom => {
+  const merged = {};
+  Object.keys(EXERCISES).forEach(m => { merged[m] = [...EXERCISES[m], ...(custom[m] || [])]; });
+  return merged;
+};
+
+// 身体情報から BMR・TDEE・推奨PFCを算出（workout.html の BodyInfoSubTab の式を流用）
+const calcTargets = body => {
+  const h=parseFloat(body.height)||0, w=parseFloat(body.weight)||0,
+        age=parseInt(body.age)||0, gender=body.gender||'男性',
+        act=body.activityLevel||'普通', goalType=body.goalType||'維持';
+  if (!(h>0 && w>0 && age>0)) return null;
+  let bmr = gender==='男性'
+    ? 88.362+(13.397*w)+(4.799*h)-(5.677*age)
+    : 447.593+(9.247*w)+(3.098*h)-(4.330*age);
+  bmr = Math.round(bmr);
+  const tdee = Math.round(bmr*(ACTIVITY_FACTORS[act]||1.375));
+  const recCal = goalType==='増量'?tdee+400:goalType==='減量'?tdee-400:tdee;
+  const [pP,fP,cP] = goalType==='増量'?[.30,.25,.45]:goalType==='減量'?[.40,.25,.35]:[.25,.25,.50];
+  const prot = Math.round(recCal*pP/4), fat = Math.round(recCal*fP/9), carb = Math.round(recCal*cP/4);
+  return { bmr, tdee, recCal, prot, fat, carb };
+};
+
+/* ════════════════════════════════════════════════════════════════
+   Canvas グラフ（折れ線・円形ゲージ）
+   ════════════════════════════════════════════════════════════════ */
+function LineChart({ data, color = C.accent, height = 130, unit = '' }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const dpr = window.devicePixelRatio || 1;
+    const w = canvas.clientWidth || 300;
+    canvas.width = w*dpr; canvas.height = height*dpr;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(dpr,dpr);
+    ctx.clearRect(0,0,w,height);
+    const pts0 = data.filter(d => d.value != null);
+    if (!pts0.length) {
+      ctx.fillStyle = C.sub; ctx.font = '12px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('データがありません', w/2, height/2);
+      return;
+    }
+    const vals = pts0.map(d => d.value);
+    const min = Math.min(...vals), max = Math.max(...vals);
+    const range = (max - min) || 1;
+    const padL = 34, padR = 12, padT = 16, padB = 22;
+    const innerW = w - padL - padR, innerH = height - padT - padB;
+    const n = data.length;
+    const stepX = n > 1 ? innerW/(n-1) : 0;
+    const pts = data.map((d,i) => ({
+      x: padL + stepX*i,
+      y: d.value == null ? null : padT + (1 - (d.value-min)/range) * innerH,
+      ...d,
+    }));
+    // グリッド線（上下）
+    ctx.strokeStyle = C.border; ctx.lineWidth = 1;
+    [padT, padT+innerH].forEach(y => {
+      ctx.beginPath(); ctx.moveTo(padL,y); ctx.lineTo(w-padR,y); ctx.stroke();
+    });
+    // ライン
+    ctx.beginPath();
+    let started = false;
+    pts.forEach(p => {
+      if (p.y == null) { started = false; return; }
+      if (!started) { ctx.moveTo(p.x,p.y); started = true; } else ctx.lineTo(p.x,p.y);
+    });
+    ctx.strokeStyle = color; ctx.lineWidth = 2.5; ctx.lineJoin='round'; ctx.stroke();
+    // 塗りつぶし
+    if (started || pts.some(p=>p.y!=null)) {
+      ctx.lineTo(pts[pts.length-1].x, padT+innerH);
+      ctx.lineTo(pts[0].x, padT+innerH);
+      ctx.closePath();
+      ctx.fillStyle = color + '18';
+      ctx.fill();
+    }
+    // 点
+    pts.forEach(p => {
+      if (p.y == null) return;
+      ctx.beginPath(); ctx.arc(p.x,p.y,3,0,Math.PI*2);
+      ctx.fillStyle = color; ctx.fill();
+    });
+    // ラベル
+    ctx.fillStyle = C.sub; ctx.font = '10px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(`${max}${unit}`, 2, padT+4);
+    ctx.fillText(`${min}${unit}`, 2, padT+innerH+4);
+    ctx.textAlign = 'left';
+    ctx.fillText(pts[0].label, pts[0].x, height-6);
+    if (pts.length > 1) {
+      ctx.textAlign = 'right';
+      ctx.fillText(pts[pts.length-1].label, pts[pts.length-1].x, height-6);
+    }
+  }, [JSON.stringify(data), color, height, unit]);
+  return <canvas ref={ref} style={{width:'100%',height,display:'block'}}/>;
+}
+
+function CalorieRing({ value, target, size = 116 }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = size*dpr; canvas.height = size*dpr;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(dpr,dpr);
+    ctx.clearRect(0,0,size,size);
+    const cx = size/2, cy = size/2, r = size/2 - 11;
+    const pct = target > 0 ? Math.min(value/target, 1) : 0;
+    ctx.lineCap = 'round'; ctx.lineWidth = 11;
+    ctx.beginPath(); ctx.arc(cx,cy,r,0,Math.PI*2);
+    ctx.strokeStyle = C.border; ctx.stroke();
+    if (pct > 0) {
+      ctx.beginPath();
+      ctx.arc(cx,cy,r,-Math.PI/2,-Math.PI/2 + Math.PI*2*pct);
+      ctx.strokeStyle = (target>0 && value>target) ? C.danger : C.accent;
+      ctx.stroke();
+    }
+  }, [value, target, size]);
+  return <canvas ref={ref} style={{width:size,height:size,display:'block'}}/>;
+}
+
+/* ════════════════════════════════════════════════════════════════
+   App（ボトムタブ：ホーム / 筋トレ / 食事 / 体重 / 設定）
+   ════════════════════════════════════════════════════════════════ */
+const TABS = [
+  ['home',    'ホーム', '🏠'],
+  ['workout', '筋トレ', '🏋️'],
+  ['meal',    '食事',   '🍽️'],
+  ['weight',  '体重',   '⚖️'],
+  ['settings','設定',   '⚙️'],
+];
+
+function App() {
+  const [tab, setTab] = useState('home');
+  // 共有データ（ホームタブのサマリー表示のため最上位で保持し、各タブと同期する）
+  const [workoutRecords, setWorkoutRecords] = useState(loadWorkout);
+  const [meals,   setMeals]   = useState(loadMeals);
+  const [weights, setWeights] = useState(loadWeights);
+  const [body,    setBody]    = useState(loadBody);
+
+  const updateWorkout = r => { setWorkoutRecords(r); saveWorkout(r); };
+  const updateMeals   = m => { setMeals(m); saveMeals(m); };
+  const updateWeights = w => { setWeights(w); saveWeights(w); };
+  const updateBody    = b => { setBody(b); saveBody(b); };
+
+  return (
+    <div style={{display:'flex',flexDirection:'column',height:'100vh',background:C.bg}}>
+      <div style={{flex:1,overflowY:'auto',overflowX:'hidden'}}>
+        {tab==='home'     && <HomeTab workoutRecords={workoutRecords} meals={meals} weights={weights} body={body} onNavigate={setTab}/>}
+        {tab==='workout'  && <WorkoutTab records={workoutRecords} update={updateWorkout}/>}
+        {tab==='meal'     && <MealsTab meals={meals} update={updateMeals}/>}
+        {tab==='weight'   && <WeightTab weights={weights} update={updateWeights}/>}
+        {tab==='settings' && <SettingsTab body={body} update={updateBody}/>}
+      </div>
+      <div style={{display:'flex',background:C.card,borderTop:`1px solid ${C.border}`,
+                   paddingBottom:'env(safe-area-inset-bottom,0px)',flexShrink:0}}>
+        {TABS.map(([id,lbl,ico]) => {
+          const active = tab === id;
+          return (
+            <button key={id} onClick={() => setTab(id)}
+              style={{flex:1,padding:'10px 0 8px',border:'none',background:'none',
+                      cursor:'pointer',display:'flex',flexDirection:'column',alignItems:'center',gap:3}}>
+              <span style={{fontSize:18}}>{ico}</span>
+              <span style={{fontSize:10,fontWeight:active?700:400,color:active?C.accent:C.sub}}>{lbl}</span>
+              <div style={{height:2,width:active?20:0,background:C.accent,borderRadius:2,transition:'width .2s'}}/>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/* ════════════════════════════════════════════════════════════════
+   ホームタブ
+   ════════════════════════════════════════════════════════════════ */
+function HomeTab({ workoutRecords, meals, weights, body, onNavigate }) {
+  const todayStr = toDS(new Date());
+  const todayWorkout = workoutRecords[todayStr] || {};
+  const exCount = Object.keys(todayWorkout).length;
+  const vol     = calcVol(todayWorkout);
+
+  const todayMeals = meals.filter(m => m.date === todayStr);
+  const pfc = todayMeals.reduce((a,m) => ({
+    calories: (a.calories||0) + (m.calories||0),
+    protein:  (a.protein ||0) + (m.protein ||0),
+    fat:      (a.fat     ||0) + (m.fat     ||0),
+    carbs:    (a.carbs   ||0) + (m.carbs   ||0),
+  }), {});
+  const rnd1 = n => Math.round((n||0)*10)/10;
+
+  const targets = calcTargets(body);
+  const recCal  = targets ? targets.recCal : 0;
+  const todayWeight = weights[todayStr];
+
+  const days7 = [...Array(7)].map((_,i) => {
+    const d = new Date(); d.setDate(d.getDate() - (6-i));
+    const ds = toDS(d);
+    return { label: `${d.getMonth()+1}/${d.getDate()}`, value: weights[ds] ? weights[ds].weight : null };
+  });
+
+  const SectionTitle = ({ children }) => (
+    <div style={{fontSize:11,color:C.sub,letterSpacing:2,marginBottom:10,fontWeight:600}}>{children}</div>
+  );
+  const Card = ({ children, style }) => (
+    <div style={{background:C.card,borderRadius:14,border:`1px solid ${C.border}`,
+                 marginBottom:16,overflow:'hidden',...style}}>{children}</div>
+  );
+
+  return (
+    <div style={{padding:'16px 16px 28px',background:C.bg,minHeight:'100%'}}>
+      <div style={{marginBottom:18}}>
+        <div style={{fontSize:11,color:C.sub,letterSpacing:2,fontWeight:600,marginBottom:2}}>TODAY</div>
+        <div style={{fontSize:19,fontWeight:700,color:C.text}}>{fmtDate(todayStr)}</div>
+      </div>
+
+      {/* 今日のトレーニング */}
+      <SectionTitle>🏋️ 今日のトレーニング</SectionTitle>
+      <Card>
+        <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:1,background:C.border}}>
+          <div style={{background:C.card,padding:'18px 14px',textAlign:'center'}}>
+            <div style={{fontSize:28,fontWeight:800,color:C.accent,lineHeight:1}}>{exCount}</div>
+            <div style={{fontSize:11,color:C.sub,marginTop:6,fontWeight:600}}>種目数</div>
+          </div>
+          <div style={{background:C.card,padding:'18px 14px',textAlign:'center'}}>
+            <div style={{fontSize:22,fontWeight:800,color:C.accent,lineHeight:1}}>
+              {(vol/1000).toFixed(1)}<span style={{fontSize:13,fontWeight:500,color:C.sub}}>t</span>
+            </div>
+            <div style={{fontSize:11,color:C.sub,marginTop:6,fontWeight:600}}>総ボリューム</div>
+          </div>
+        </div>
+        {exCount === 0 && (
+          <div style={{padding:'12px 16px',borderTop:`1px solid ${C.border}`,fontSize:12,color:C.sub,textAlign:'center'}}>
+            まだ記録がありません。「筋トレ」タブから記録しましょう
+          </div>
+        )}
+        <button onClick={() => onNavigate('workout')}
+          style={{width:'100%',padding:'12px',border:'none',borderTop:`1px solid ${C.border}`,
+                  background:'none',color:C.accent,fontSize:13,fontWeight:700,cursor:'pointer'}}>
+          筋トレタブを開く ›
+        </button>
+      </Card>
+
+      {/* 今日の摂取カロリー */}
+      <SectionTitle>🍽️ 今日の摂取カロリー</SectionTitle>
+      <Card>
+        <div style={{padding:'18px 16px',display:'flex',alignItems:'center',gap:18}}>
+          <CalorieRing value={pfc.calories||0} target={recCal}/>
+          <div style={{flex:1,minWidth:0}}>
+            <div style={{display:'flex',alignItems:'baseline',gap:4}}>
+              <span style={{fontSize:26,fontWeight:800,color:C.text}}>{Math.round(pfc.calories||0)}</span>
+              <span style={{fontSize:12,color:C.sub}}>kcal</span>
+            </div>
+            <div style={{fontSize:12,color:C.sub,marginTop:4}}>
+              推奨 {recCal > 0 ? `${recCal.toLocaleString()} kcal` : '— （設定タブで身体情報を入力）'}
+            </div>
+            {recCal > 0 && (
+              <div style={{marginTop:8,fontSize:11,fontWeight:700,
+                           color: pfc.calories > recCal ? C.danger : C.success}}>
+                {pfc.calories > recCal
+                  ? `+${Math.round(pfc.calories-recCal)} kcal オーバー`
+                  : `残り ${Math.round(recCal-(pfc.calories||0))} kcal`}
+              </div>
+            )}
+          </div>
+        </div>
+        <div style={{display:'grid',gridTemplateColumns:'1fr 1fr 1fr',gap:1,background:C.border,
+                     borderTop:`1px solid ${C.border}`}}>
+          {[['P','protein','#4ecdc4'],['F','fat','#feca57'],['C','carbs','#ff6b6b']].map(([lbl,key,color]) => (
+            <div key={key} style={{background:C.card,padding:'12px 8px',textAlign:'center'}}>
+              <div style={{fontSize:10,color:C.sub,fontWeight:700,letterSpacing:1}}>{lbl}</div>
+              <div style={{fontSize:17,fontWeight:800,color,marginTop:4}}>{rnd1(pfc[key])}<span style={{fontSize:11,color:C.sub,fontWeight:500}}>g</span></div>
+            </div>
+          ))}
+        </div>
+        <button onClick={() => onNavigate('meal')}
+          style={{width:'100%',padding:'12px',border:'none',borderTop:`1px solid ${C.border}`,
+                  background:'none',color:C.accent,fontSize:13,fontWeight:700,cursor:'pointer'}}>
+          食事タブを開く ›
+        </button>
+      </Card>
+
+      {/* 今日の体重 */}
+      <SectionTitle>⚖️ 体重</SectionTitle>
+      <Card>
+        <div style={{padding:'16px',display:'flex',alignItems:'center',justifyContent:'space-between'}}>
+          <div>
+            <div style={{fontSize:11,color:C.sub,fontWeight:600,marginBottom:6}}>今日の体重</div>
+            {todayWeight ? (
+              <div style={{display:'flex',alignItems:'baseline',gap:4}}>
+                <span style={{fontSize:26,fontWeight:800,color:C.text}}>{todayWeight.weight}</span>
+                <span style={{fontSize:12,color:C.sub}}>kg</span>
+                {todayWeight.bodyFat != null && todayWeight.bodyFat !== '' && (
+                  <span style={{fontSize:12,color:C.sub,marginLeft:8}}>体脂肪率 {todayWeight.bodyFat}%</span>
+                )}
+              </div>
+            ) : (
+              <div style={{fontSize:14,color:C.sub}}>未入力</div>
+            )}
+          </div>
+          <button onClick={() => onNavigate('weight')}
+            style={{padding:'10px 16px',background:C.accent,color:'#fff',border:'none',
+                    borderRadius:10,fontSize:13,fontWeight:700,cursor:'pointer'}}>
+            記録する
+          </button>
+        </div>
+        <div style={{padding:'4px 16px 16px'}}>
+          <div style={{fontSize:11,color:C.sub,fontWeight:600,marginBottom:6}}>直近7日間</div>
+          <LineChart data={days7} color={C.success} unit="kg"/>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+/* ════════════════════════════════════════════════════════════════
+   筋トレタブ（workout.html を移植）
+   ════════════════════════════════════════════════════════════════ */
+function WorkoutTab({ records, update }) {
+  const [subTab,        setSubTab]        = useState('home');
+  const [screen,        setScreen]        = useState('main');
+  const [prevScreen,    setPrevScreen]    = useState('main');
+  const [selDate,       setSelDate]       = useState(toDS(new Date()));
+  const [selEx,         setSelEx]         = useState('');
+  const [selMus,        setSelMus]        = useState('');
+  const [selMuscle,     setSelMuscle]     = useState('');
+  const [selHistoryEx,  setSelHistoryEx]  = useState('');
+  const [customEx,      setCustomEx]      = useState(loadCustom);
+
+  const updateCustom = c => { setCustomEx(c); saveCustom(c); };
+
+  const goDay           = date   => { setSelDate(date); setScreen('day'); };
+  const goSelector      = ()     => { setSelMus(''); setScreen('selector'); };
+  const goAdder         = ex     => { setSelEx(ex); setScreen('adder'); };
+  const goMuscleDetail  = muscle => { setSelMuscle(muscle); setScreen('muscleDetail'); };
+  const goExHistoryFrom = (ex, from) => { setPrevScreen(from); setSelHistoryEx(ex); setScreen('exHistory'); };
+
+  const saveSets = sets => {
+    const r = clone(records);
+    if (!r[selDate]) r[selDate] = {};
+    if (!r[selDate][selEx]) r[selDate][selEx] = [];
+    r[selDate][selEx].push(...sets);
+    update(r); setScreen('day');
+  };
+
+  const deleteSet = (date, ex, idx) => {
+    const r = clone(records);
+    r[date][ex].splice(idx, 1);
+    if (!r[date][ex].length) delete r[date][ex];
+    if (!Object.keys(r[date]).length) delete r[date];
+    update(r);
+  };
+
+  const editSet = (date, ex, idx, set) => {
+    const r = clone(records);
+    r[date][ex][idx] = set;
+    update(r);
+  };
+
+  if (screen === 'selector') return (
+    <ExerciseSelector selMus={selMus} setSelMus={setSelMus}
+      onSelect={goAdder} onBack={() => setScreen('day')}
+      customEx={customEx} updateCustom={updateCustom} />
+  );
+  if (screen === 'adder') return (
+    <SetAdder exercise={selEx} onSave={saveSets} onBack={() => setScreen('selector')} />
+  );
+  if (screen === 'day') return (
+    <DayView date={selDate} records={records}
+      onAdd={goSelector} onBack={() => setScreen('main')}
+      onDelete={deleteSet} onEdit={editSet} />
+  );
+  if (screen === 'muscleDetail') return (
+    <MuscleDetailView muscle={selMuscle} records={records} customEx={customEx}
+      onBack={() => setScreen('main')} />
+  );
+  if (screen === 'exHistory') return (
+    <ExerciseHistoryView exercise={selHistoryEx} records={records}
+      onBack={() => setScreen(prevScreen)} />
+  );
+
+  const SUB_TABS = [['home','ホーム'],['history','履歴'],['analysis','分析'],['settings','設定']];
+  return (
+    <div style={{background:C.bg,minHeight:'100%'}}>
+      <div style={{display:'flex',background:C.card,borderBottom:`1px solid ${C.border}`,
+                   position:'sticky',top:0,zIndex:10}}>
+        {SUB_TABS.map(([id,lbl]) => {
+          const active = subTab === id;
+          return (
+            <button key={id} onClick={() => setSubTab(id)}
+              style={{flex:1,padding:'13px 4px',border:'none',background:'none',
+                      cursor:'pointer',fontSize:13,fontWeight:active?700:500,
+                      color:active?C.accent:C.sub,
+                      borderBottom:active?`2px solid ${C.accent}`:'2px solid transparent',
+                      transition:'color .15s'}}>{lbl}</button>
+          );
+        })}
+      </div>
+      {subTab==='home'
+        ? <WorkoutHomeTab records={records} onSelectDate={goDay} />
+        : subTab==='history'
+        ? <WorkoutHistoryTab records={records} customEx={customEx} />
+        : subTab==='analysis'
+        ? <WorkoutAnalysisTab records={records} customEx={customEx} onMuscleDetail={goMuscleDetail} />
+        : <WorkoutSettingsTab />}
+    </div>
+  );
+}
+
+// ── 筋トレ：ホームサブタブ ────────────────────────
+function WorkoutHomeTab({ records, onSelectDate }) {
+  const today = new Date();
+  const [vd, setVd] = useState(new Date(today.getFullYear(), today.getMonth(), 1));
+  const year = vd.getFullYear(), month = vd.getMonth();
+  const firstDay    = new Date(year, month, 1).getDay();
+  const daysInMonth = new Date(year, month+1, 0).getDate();
+  const todayStr    = toDS(today);
+  const cells = [...Array(firstDay).fill(null), ...Array.from({length:daysInMonth},(_,i)=>i+1)];
+
+  const monthPrefix = `${year}-${String(month+1).padStart(2,'0')}`;
+  const monthDays   = Object.keys(records).filter(d => d.startsWith(monthPrefix));
+  const monthCount  = monthDays.length;
+  const monthVolKg  = monthDays.reduce((sum, d) => sum + calcVol(records[d]), 0);
+  const monthVolT   = (monthVolKg / 1000).toFixed(1);
+
+  return (
+    <div style={{padding:'16px 16px 0',background:C.bg,minHeight:'100%'}}>
+
+      {/* 月ナビ */}
+      <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:10}}>
+        <button onClick={() => setVd(new Date(year,month-1,1))}
+          style={{border:`1px solid ${C.border}`,background:C.card,color:C.accent,
+                  fontSize:20,cursor:'pointer',padding:'6px 12px',borderRadius:8,lineHeight:1}}>‹</button>
+        <div style={{textAlign:'center'}}>
+          <div style={{fontSize:10,color:C.sub,letterSpacing:2,fontWeight:600,marginBottom:1}}>CALENDAR</div>
+          <div style={{fontSize:17,fontWeight:700,color:C.text}}>{year}年{month+1}月</div>
+        </div>
+        <button onClick={() => setVd(new Date(year,month+1,1))}
+          style={{border:`1px solid ${C.border}`,background:C.card,color:C.accent,
+                  fontSize:20,cursor:'pointer',padding:'6px 12px',borderRadius:8,lineHeight:1}}>›</button>
+      </div>
+
+      {/* カレンダー + サマリー 横並び */}
+      <div style={{display:'flex',gap:10,marginBottom:14,alignItems:'stretch'}}>
+
+        {/* カレンダー本体 */}
+        <div style={{flex:'1 1 0',background:C.card,borderRadius:12,border:`1px solid ${C.border}`,
+                     padding:'10px 3px 8px',minWidth:0}}>
+          <div style={{display:'grid',gridTemplateColumns:'repeat(7,1fr)',marginBottom:5}}>
+            {WDAYS.map((d,i) => (
+              <div key={d} style={{textAlign:'center',fontSize:10,fontWeight:600,
+                                   color:i===0?'#ff5555':i===6?'#5599ff':C.sub}}>{d}</div>
+            ))}
+          </div>
+          <div style={{display:'grid',gridTemplateColumns:'repeat(7,1fr)',rowGap:3}}>
+            {cells.map((day,i) => {
+              if (!day) return <div key={`e${i}`} />;
+              const ds      = `${year}-${String(month+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+              const isToday = ds === todayStr;
+              const hasRec  = !!records[ds];
+              return (
+                <div key={day} onClick={() => onSelectDate(ds)}
+                  style={{display:'flex',justifyContent:'center',alignItems:'center',
+                          padding:'2px 0',cursor:'pointer'}}>
+                  <div style={{width:28,height:28,borderRadius:'50%',
+                               display:'flex',alignItems:'center',justifyContent:'center',
+                               background: hasRec ? C.accent : C.border,
+                               border: isToday ? '2px solid #fff' : '2px solid transparent'}}>
+                    <span style={{fontSize:11,fontWeight:(isToday||hasRec)?700:400,color:'#fff',lineHeight:1}}>
+                      {day}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* サマリー縦並び */}
+        <div style={{display:'flex',flexDirection:'column',gap:8,width:110,flexShrink:0}}>
+          <div style={{flex:1,background:C.card,borderRadius:12,border:`1px solid ${C.border}`,
+                       padding:'14px 8px',textAlign:'center',display:'flex',
+                       flexDirection:'column',justifyContent:'center'}}>
+            <div style={{fontSize:30,fontWeight:800,color:C.accent,lineHeight:1}}>{monthCount}</div>
+            <div style={{fontSize:10,color:C.sub,marginTop:6,fontWeight:600,lineHeight:1.4}}>
+              トレーニング<br/>回数
+            </div>
+          </div>
+          <div style={{flex:1,background:C.card,borderRadius:12,border:`1px solid ${C.border}`,
+                       padding:'14px 8px',textAlign:'center',display:'flex',
+                       flexDirection:'column',justifyContent:'center'}}>
+            <div style={{fontSize:24,fontWeight:800,color:C.accent,lineHeight:1}}>
+              {monthVolT}
+              <span style={{fontSize:13,fontWeight:500,color:C.sub}}>t</span>
+            </div>
+            <div style={{fontSize:10,color:C.sub,marginTop:6,fontWeight:600}}>総重量</div>
+          </div>
+        </div>
+      </div>
+
+      {/* 本日のトレーニングボタン */}
+      <button onClick={() => onSelectDate(todayStr)}
+        style={{width:'100%',padding:'18px 16px',background:C.accent,color:'#fff',
+                border:'none',borderRadius:14,fontSize:17,fontWeight:700,
+                cursor:'pointer',marginBottom:20,letterSpacing:.3,
+                boxShadow:'0 4px 20px rgba(0,136,255,.35)'}}>
+        🏋️ 本日のトレーニングを記録
+      </button>
+
+    </div>
+  );
+}
+
+// ── 日別記録画面 ──────────────────────────────────
+function DayView({ date, records, onAdd, onBack, onDelete, onEdit }) {
+  const [modal, setModal] = useState(null);
+  const day = records[date] || {};
+
+  return (
+    <div style={{display:'flex',flexDirection:'column',height:'100vh',background:C.bg}}>
+      <div style={{display:'flex',alignItems:'center',padding:'14px 16px',
+                   borderBottom:`1px solid ${C.border}`,background:C.card}}>
+        <button onClick={onBack}
+          style={{border:'none',background:'none',color:C.accent,fontSize:15,
+                  fontWeight:700,cursor:'pointer',marginRight:12,padding:'4px 0'}}>‹ 戻る</button>
+        <h1 style={{fontSize:17,fontWeight:700,flex:1,color:C.text}}>{fmtDate(date)}</h1>
+      </div>
+      <div style={{flex:1,overflowY:'auto',padding:16}}>
+        {!Object.keys(day).length && (
+          <div style={{textAlign:'center',color:C.sub,marginTop:70}}>
+            <div style={{fontSize:40,marginBottom:12}}>🏋️</div>
+            <div style={{fontSize:15}}>まだ記録がありません</div>
+          </div>
+        )}
+        {Object.entries(day).map(([ex, sets]) => (
+          <div key={ex} style={{marginBottom:12,background:C.card,borderRadius:12,
+                                border:`1px solid ${C.border}`,overflow:'hidden'}}>
+            <div style={{padding:'11px 16px',background:C.card2,fontWeight:700,
+                         fontSize:14,borderBottom:`1px solid ${C.border}`,color:C.text}}>
+              {ex}
+            </div>
+            {sets.map((s, i) => (
+              <div key={i} onClick={() => setModal({ex,i,weight:s.weight,reps:s.reps})}
+                style={{display:'flex',justifyContent:'space-between',alignItems:'center',
+                        padding:'13px 16px',borderBottom:`1px solid ${C.border}`,cursor:'pointer'}}>
+                <span style={{color:C.sub,fontSize:13,fontWeight:600,letterSpacing:.5}}>SET {i+1}</span>
+                <div style={{display:'flex',alignItems:'baseline',gap:3}}>
+                  <span style={{fontWeight:700,fontSize:18,color:C.text}}>{s.weight}</span>
+                  <span style={{color:C.sub,fontSize:12}}>kg</span>
+                  <span style={{color:C.border,fontSize:14,margin:'0 5px'}}>×</span>
+                  <span style={{fontWeight:700,fontSize:18,color:C.text}}>{s.reps}</span>
+                  <span style={{color:C.sub,fontSize:12}}>回</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+      <div style={{padding:'12px 16px',borderTop:`1px solid ${C.border}`,background:C.card}}>
+        <button onClick={onAdd}
+          style={{width:'100%',padding:14,background:C.accent,color:'#fff',border:'none',
+                  borderRadius:8,fontSize:15,fontWeight:700,cursor:'pointer'}}>
+          ＋ 記録を追加
+        </button>
+      </div>
+      {modal && (
+        <SetModal
+          label={`${modal.ex}  SET ${modal.i+1}`}
+          weight={modal.weight} reps={modal.reps}
+          onSave={(w,r) => { onEdit(date,modal.ex,modal.i,{weight:w,reps:r}); setModal(null); }}
+          onDelete={() => { onDelete(date,modal.ex,modal.i); setModal(null); }}
+          onClose={() => setModal(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+// ── セット編集モーダル ─────────────────────────────
+function SetModal({ label, weight, reps, onSave, onDelete, onClose }) {
+  const wRef = useRef(null);
+  const rRef = useRef(null);
+  const inp = {padding:'14px',border:`1px solid ${C.border2}`,borderRadius:8,fontSize:20,
+               textAlign:'center',width:'100%',background:C.card2,color:C.text};
+  return (
+    <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,.8)',display:'flex',
+                 alignItems:'flex-end',zIndex:200}} onClick={onClose}>
+      <div style={{background:C.card,width:'100%',maxWidth:430,margin:'0 auto',
+                   borderRadius:'16px 16px 0 0',padding:'20px 20px 36px',
+                   border:`1px solid ${C.border}`,borderBottom:'none'}}
+           onClick={e => e.stopPropagation()}>
+        <div style={{width:36,height:3,background:C.border2,borderRadius:2,margin:'0 auto 20px'}}/>
+        <div style={{fontWeight:700,fontSize:15,marginBottom:20,textAlign:'center',color:C.text}}>
+          {label} 編集
+        </div>
+        <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12,marginBottom:16}}>
+          <div>
+            <div style={{fontSize:11,color:C.sub,textAlign:'center',marginBottom:8,fontWeight:600,letterSpacing:1}}>WEIGHT (kg)</div>
+            <input type="number" defaultValue={weight} ref={wRef} style={inp}/>
+          </div>
+          <div>
+            <div style={{fontSize:11,color:C.sub,textAlign:'center',marginBottom:8,fontWeight:600,letterSpacing:1}}>REPS</div>
+            <input type="number" defaultValue={reps} ref={rRef} style={inp}/>
+          </div>
+        </div>
+        <button onClick={() => onSave(parseFloat(wRef.current.value)||0, parseInt(rRef.current.value)||0)}
+          style={{width:'100%',padding:14,background:C.accent,color:'#fff',border:'none',
+                  borderRadius:8,fontSize:15,fontWeight:700,cursor:'pointer',marginBottom:10}}>保存</button>
+        <button onClick={onDelete}
+          style={{width:'100%',padding:14,background:'transparent',color:C.danger,
+                  border:`1px solid rgba(255,68,68,.4)`,borderRadius:8,fontSize:15,
+                  fontWeight:600,cursor:'pointer',marginBottom:10}}>削除</button>
+        <button onClick={onClose}
+          style={{width:'100%',padding:14,background:C.card2,color:C.sub,
+                  border:`1px solid ${C.border}`,borderRadius:8,fontSize:15,cursor:'pointer'}}>キャンセル</button>
+      </div>
+    </div>
+  );
+}
+
+// ── 種目追加モーダル ──────────────────────────────
+function AddExerciseModal({ value, onChange, onAdd, onClose }) {
+  return (
+    <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,.8)',display:'flex',
+                 alignItems:'flex-end',zIndex:200}} onClick={onClose}>
+      <div style={{background:C.card,width:'100%',maxWidth:430,margin:'0 auto',
+                   borderRadius:'16px 16px 0 0',padding:'20px 20px 36px',
+                   border:`1px solid ${C.border}`,borderBottom:'none'}}
+           onClick={e => e.stopPropagation()}>
+        <div style={{width:36,height:3,background:C.border2,borderRadius:2,margin:'0 auto 20px'}}/>
+        <div style={{fontWeight:700,fontSize:15,marginBottom:16,textAlign:'center',color:C.text}}>
+          種目を追加
+        </div>
+        <input type="text" value={value} onChange={e => onChange(e.target.value)}
+          placeholder="種目名を入力" autoFocus
+          onKeyDown={e => { if (e.key==='Enter') onAdd(); }}
+          style={{width:'100%',padding:'14px',border:`1px solid ${C.border2}`,borderRadius:8,
+                  fontSize:16,background:C.card2,color:C.text,marginBottom:16}}/>
+        <button onClick={onAdd}
+          style={{width:'100%',padding:14,background:C.accent,color:'#fff',border:'none',
+                  borderRadius:8,fontSize:15,fontWeight:700,cursor:'pointer',marginBottom:10}}>追加</button>
+        <button onClick={onClose}
+          style={{width:'100%',padding:14,background:C.card2,color:C.sub,
+                  border:`1px solid ${C.border}`,borderRadius:8,fontSize:15,cursor:'pointer'}}>キャンセル</button>
+      </div>
+    </div>
+  );
+}
+
+// ── 種目選択画面 ──────────────────────────────────
+function ExerciseSelector({ selMus, setSelMus, onSelect, onBack, customEx, updateCustom }) {
+  const [addModal,   setAddModal]   = useState(false);
+  const [newExName,  setNewExName]  = useState('');
+
+  const getExList = m => [...EXERCISES[m], ...(customEx[m] || [])];
+
+  const addExercise = () => {
+    const name = newExName.trim();
+    if (!name) return;
+    const updated = { ...customEx, [selMus]: [...(customEx[selMus]||[]), name] };
+    updateCustom(updated);
+    setNewExName(''); setAddModal(false);
+  };
+
+  const deleteCustomEx = (m, ex) => {
+    const updated = { ...customEx, [m]: (customEx[m]||[]).filter(e => e !== ex) };
+    updateCustom(updated);
+  };
+
+  if (selMus) {
+    const mc      = MUSCLE_COLOR[selMus];
+    const exList  = getExList(selMus);
+    const customSet = new Set(customEx[selMus] || []);
+    return (
+      <div style={{display:'flex',flexDirection:'column',height:'100vh',background:C.bg}}>
+        <div style={{display:'flex',alignItems:'center',padding:'14px 16px',
+                     borderBottom:`2px solid ${mc}`,background:C.card}}>
+          <button onClick={() => setSelMus('')}
+            style={{border:'none',background:'none',color:mc,fontSize:15,
+                    fontWeight:700,cursor:'pointer',marginRight:12}}>‹ 戻る</button>
+          <div style={{width:8,height:8,borderRadius:'50%',background:mc,marginRight:8}}/>
+          <h1 style={{fontSize:18,fontWeight:700,color:C.text}}>{selMus}</h1>
+        </div>
+        <div style={{flex:1,overflowY:'auto',padding:16}}>
+          {exList.map(ex => (
+            <div key={ex} style={{display:'flex',alignItems:'center',gap:8,marginBottom:8}}>
+              <button onClick={() => onSelect(ex)}
+                style={{flex:1,display:'flex',alignItems:'center',justifyContent:'space-between',
+                        padding:'15px 16px',background:C.card,border:`1px solid ${mc}55`,
+                        borderRadius:12,fontSize:15,textAlign:'left',cursor:'pointer',color:C.text,minWidth:0}}>
+                <span style={{overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{ex}</span>
+                <span style={{color:mc,fontSize:16,opacity:.9,flexShrink:0,marginLeft:8}}>›</span>
+              </button>
+              {customSet.has(ex) && (
+                <button onClick={() => deleteCustomEx(selMus, ex)}
+                  style={{width:34,height:34,borderRadius:'50%',flexShrink:0,
+                          border:`1px solid rgba(255,68,68,.4)`,background:'transparent',
+                          color:C.danger,cursor:'pointer',fontSize:16,
+                          display:'flex',alignItems:'center',justifyContent:'center'}}>×</button>
+              )}
+            </div>
+          ))}
+          <button onClick={() => setAddModal(true)}
+            style={{width:'100%',padding:'13px',marginTop:4,background:'none',
+                    border:`1px dashed ${mc}88`,borderRadius:12,
+                    color:mc,fontSize:14,fontWeight:600,cursor:'pointer'}}>
+            ＋ 種目を追加
+          </button>
+        </div>
+        {addModal && (
+          <AddExerciseModal value={newExName} onChange={setNewExName}
+            onAdd={addExercise} onClose={() => { setAddModal(false); setNewExName(''); }}/>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div style={{display:'flex',flexDirection:'column',height:'100vh',background:C.bg}}>
+      <div style={{display:'flex',alignItems:'center',padding:'14px 16px',
+                   borderBottom:`1px solid ${C.border}`,background:C.card}}>
+        <button onClick={onBack}
+          style={{border:'none',background:'none',color:C.accent,fontSize:15,
+                  fontWeight:700,cursor:'pointer',marginRight:12}}>‹ 戻る</button>
+        <h1 style={{fontSize:18,fontWeight:700,color:C.text}}>部位を選択</h1>
+      </div>
+      <div style={{padding:16,display:'grid',gridTemplateColumns:'repeat(2,1fr)',gap:10,flex:1}}>
+        {Object.keys(EXERCISES).map(m => {
+          const mc    = MUSCLE_COLOR[m];
+          const total = EXERCISES[m].length + (customEx[m]?.length || 0);
+          return (
+            <button key={m} onClick={() => setSelMus(m)}
+              style={{padding:0,background:`${mc}20`,border:`1.5px solid ${mc}`,
+                      borderRadius:12,cursor:'pointer',overflow:'hidden',minHeight:100,
+                      display:'flex',flexDirection:'column',alignItems:'center',
+                      justifyContent:'center',position:'relative'}}>
+              <span style={{fontSize:22,fontWeight:700,color:mc,marginBottom:4}}>{m}</span>
+              <span style={{fontSize:11,color:C.sub}}>{total} 種目</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ── セット入力行（独立コンポーネント：親を再レンダリングしない）────
+function SetInputRow({ index, rowId, onChangeValue }) {
+  const inp = {width:'100%',padding:'13px 6px',border:`1px solid ${C.border2}`,borderRadius:8,
+               fontSize:19,textAlign:'center',background:C.card2,color:C.text};
+  const commit = (field, value) => onChangeValue(rowId, field, value);
+  return (
+    <div style={{display:'grid',gridTemplateColumns:'60px 1fr 1fr',gap:10,marginBottom:10,alignItems:'center'}}>
+      <div style={{textAlign:'center',fontSize:11,color:C.sub,fontWeight:600,letterSpacing:.5}}>SET {index+1}</div>
+      <input type="number" inputMode="decimal"
+        onBlur={e => commit('w', e.target.value)}
+        onKeyDown={e => { if(e.key==='Enter'){ commit('w', e.target.value); e.target.blur(); }}}
+        placeholder="0" style={inp}/>
+      <input type="number" inputMode="numeric"
+        onBlur={e => commit('r', e.target.value)}
+        onKeyDown={e => { if(e.key==='Enter'){ commit('r', e.target.value); e.target.blur(); }}}
+        placeholder="0" style={inp}/>
+    </div>
+  );
+}
+
+// ── セット追加画面 ────────────────────────────────
+function SetAdder({ exercise, onSave, onBack }) {
+  const [rows, setRows] = useState(() => [{id:0},{id:1},{id:2}]);
+  const nextId = useRef(3);
+  const valuesRef = useRef({});
+  const handleChange = (rowId, field, value) => {
+    if (!valuesRef.current[rowId]) valuesRef.current[rowId] = { w: '', r: '' };
+    valuesRef.current[rowId][field] = value;
+  };
+  const addRow = () => {
+    const id = nextId.current++;
+    setRows(prev => [...prev, {id}]);
+  };
+  const save = () => {
+    const valid = [];
+    rows.forEach(({id}) => {
+      const v = valuesRef.current[id];
+      if (!v) return;
+      const w = parseFloat(v.w);
+      const r = parseInt(v.r);
+      if (!isNaN(w) && w > 0 && !isNaN(r) && r > 0) valid.push({ weight: w, reps: r });
+    });
+    if (valid.length) onSave(valid); else onBack();
+  };
+  const hdr = {fontSize:11,color:C.sub,textAlign:'center',marginBottom:8,fontWeight:600,letterSpacing:1};
+  return (
+    <div style={{display:'flex',flexDirection:'column',height:'100vh',background:C.bg}}>
+      <div style={{display:'flex',alignItems:'center',padding:'14px 16px',
+                   borderBottom:`1px solid ${C.border}`,background:C.card}}>
+        <button onClick={onBack}
+          style={{border:'none',background:'none',color:C.accent,fontSize:15,
+                  fontWeight:700,cursor:'pointer',marginRight:12}}>‹ 戻る</button>
+        <h1 style={{fontSize:18,fontWeight:700,color:C.text}}>{exercise}</h1>
+      </div>
+      <div style={{flex:1,overflowY:'auto',padding:16}}>
+        <div style={{display:'grid',gridTemplateColumns:'60px 1fr 1fr',gap:10,marginBottom:10}}>
+          <div/><div style={hdr}>WEIGHT (kg)</div><div style={hdr}>REPS</div>
+        </div>
+        {rows.map(({id}, idx) => (
+          <SetInputRow key={id} index={idx} rowId={id} onChangeValue={handleChange}/>
+        ))}
+        <button onClick={addRow}
+          style={{width:'100%',padding:'12px',marginTop:8,background:'none',
+                  border:`1px dashed ${C.border2}`,borderRadius:8,color:C.sub,fontSize:14,cursor:'pointer'}}>
+          ＋ セットを追加
+        </button>
+      </div>
+      <div style={{padding:'12px 16px',borderTop:`1px solid ${C.border}`,background:C.card}}>
+        <button onClick={save}
+          style={{width:'100%',padding:14,background:C.accent,color:'#fff',border:'none',
+                  borderRadius:8,fontSize:15,fontWeight:700,cursor:'pointer'}}>保存</button>
+      </div>
+    </div>
+  );
+}
+
+// ── 筋トレ：履歴サブタブ ──────────────────────────
+function WorkoutHistoryTab({ records, customEx }) {
+  const today = new Date();
+  const [filter,  setFilter]  = useState('全て');
+  const [vd,      setVd]      = useState(new Date(today.getFullYear(), today.getMonth(), 1));
+  const [selDate, setSelDate] = useState(null);
+
+  const exToMuscle  = buildExToMuscle(customEx);
+  const filters     = ['全て', ...Object.keys(EXERCISES)];
+  const year        = vd.getFullYear(), month = vd.getMonth();
+  const firstDay    = new Date(year, month, 1).getDay();
+  const daysInMonth = new Date(year, month+1, 0).getDate();
+  const todayStr    = toDS(today);
+  const cells       = [...Array(firstDay).fill(null), ...Array.from({length:daysInMonth},(_,i)=>i+1)];
+
+  const hasRec = ds => {
+    if (!records[ds]) return false;
+    if (filter === '全て') return true;
+    return Object.keys(records[ds]).some(ex => exToMuscle[ex] === filter);
+  };
+
+  const handleTap   = ds => { if (hasRec(ds)) setSelDate(prev => prev===ds ? null : ds); };
+  const changeFilter = m => { setFilter(m); setSelDate(null); };
+
+  const dayRecords = selDate
+    ? Object.fromEntries(Object.entries(records[selDate]||{}).filter(([ex]) =>
+        filter==='全て' || exToMuscle[ex]===filter))
+    : {};
+
+  return (
+    <div style={{background:C.bg,minHeight:'100%'}}>
+      <div style={{borderBottom:`1px solid ${C.border}`,background:C.card,
+                   overflowX:'auto',whiteSpace:'nowrap',padding:'10px 12px',display:'flex',gap:8}}>
+        {filters.map(m => (
+          <button key={m} onClick={() => changeFilter(m)}
+            style={{display:'inline-block',padding:'6px 14px',borderRadius:20,border:'none',
+                    cursor:'pointer',fontSize:13,fontWeight:600,flexShrink:0,
+                    background:filter===m?C.accent:C.card2,color:filter===m?'#fff':C.sub}}>{m}</button>
+        ))}
+      </div>
+      <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'16px 16px 12px'}}>
+        <button onClick={() => { setVd(new Date(year,month-1,1)); setSelDate(null); }}
+          style={{border:`1px solid ${C.border}`,background:C.card,color:C.accent,
+                  fontSize:20,cursor:'pointer',padding:'7px 14px',borderRadius:8,lineHeight:1}}>‹</button>
+        <div style={{textAlign:'center'}}>
+          <div style={{fontSize:11,color:C.sub,letterSpacing:2,fontWeight:600,marginBottom:2}}>HISTORY</div>
+          <div style={{fontSize:19,fontWeight:700,color:C.text}}>{year}年{month+1}月</div>
+        </div>
+        <button onClick={() => { setVd(new Date(year,month+1,1)); setSelDate(null); }}
+          style={{border:`1px solid ${C.border}`,background:C.card,color:C.accent,
+                  fontSize:20,cursor:'pointer',padding:'7px 14px',borderRadius:8,lineHeight:1}}>›</button>
+      </div>
+      <div style={{margin:'0 16px',background:C.card,borderRadius:12,border:`1px solid ${C.border}`,padding:'12px 8px 8px'}}>
+        <div style={{display:'grid',gridTemplateColumns:'repeat(7,1fr)',marginBottom:8}}>
+          {WDAYS.map((d,i) => (
+            <div key={d} style={{textAlign:'center',fontSize:11,fontWeight:600,letterSpacing:.5,
+                                 color:i===0?'#ff5555':i===6?'#5599ff':C.sub}}>{d}</div>
+          ))}
+        </div>
+        <div style={{display:'grid',gridTemplateColumns:'repeat(7,1fr)',rowGap:2}}>
+          {cells.map((day,i) => {
+            if (!day) return <div key={`e${i}`}/>;
+            const ds      = `${year}-${String(month+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+            const isToday = ds === todayStr;
+            const isSel   = ds === selDate;
+            const rec     = hasRec(ds);
+            const dow     = (firstDay + day - 1) % 7;
+            return (
+              <div key={day} onClick={() => handleTap(ds)}
+                style={{display:'flex',flexDirection:'column',alignItems:'center',
+                        padding:'6px 2px',borderRadius:8,cursor:rec?'pointer':'default',
+                        background:isSel?C.accentD:isToday?C.accent:'transparent'}}>
+                <span style={{fontSize:14,lineHeight:1.3,fontWeight:(isToday||isSel)?700:400,
+                              color:(isToday||isSel)?'#fff':dow===0?'#ff5555':dow===6?'#5599ff':rec?C.text:C.sub}}>
+                  {day}
+                </span>
+                <div style={{width:4,height:4,borderRadius:'50%',marginTop:1,
+                             background:rec?((isToday||isSel)?'rgba(255,255,255,.7)':C.accent):'transparent'}}/>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      {selDate && Object.keys(dayRecords).length > 0 && (
+        <div style={{margin:'14px 16px 24px'}}>
+          <div style={{fontSize:12,color:C.sub,marginBottom:10,fontWeight:600,letterSpacing:.5}}>
+            {fmtDate(selDate)}
+          </div>
+          {Object.entries(dayRecords).map(([ex,sets]) => (
+            <div key={ex} style={{marginBottom:10,background:C.card,borderRadius:12,
+                                  border:`1px solid ${C.border}`,overflow:'hidden'}}>
+              <div style={{display:'flex',alignItems:'center',gap:6,padding:'10px 14px',
+                           background:C.card2,borderBottom:`1px solid ${C.border}`}}>
+                <div style={{width:6,height:6,borderRadius:'50%',background:MUSCLE_COLOR[exToMuscle[ex]]||C.sub}}/>
+                <span style={{fontSize:14,fontWeight:700,color:C.text}}>{ex}</span>
+              </div>
+              <div style={{padding:'10px 14px',display:'flex',flexWrap:'wrap',gap:6}}>
+                {sets.map((s,i) => (
+                  <div key={i} style={{padding:'4px 10px',background:C.card2,borderRadius:6,
+                                       border:`1px solid ${C.border}`,fontSize:13,color:C.text}}>
+                    <span style={{color:C.sub,fontSize:11}}>S{i+1} </span>
+                    <span style={{fontWeight:600}}>{s.weight}kg</span>
+                    <span style={{color:C.sub,fontSize:11}}> × </span>
+                    <span style={{fontWeight:600}}>{s.reps}回</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── 筋トレ：分析サブタブ ──────────────────────────
+function WorkoutAnalysisTab({ records, customEx, onMuscleDetail }) {
+  const allEx = mergeExercises(customEx);
+  const best  = {};
+  Object.values(records).forEach(day =>
+    Object.entries(day).forEach(([ex, sets]) => {
+      const m = Math.max(...sets.map(s => s.weight||0));
+      if (!best[ex] || m > best[ex]) best[ex] = m;
+    })
+  );
+  const big3Total = BIG3.reduce((s,e) => s+(best[e]||0), 0);
+
+  // 今月
+  const today = new Date();
+  const thisMonthPfx = toDS(today).slice(0,7);
+  const thisMonthDays = Object.keys(records).filter(d => d.startsWith(thisMonthPfx));
+  const thisMonthCount = thisMonthDays.length;
+  const thisMonthVol = thisMonthDays.reduce((sum,d) => sum + calcVol(records[d]), 0);
+
+  // 過去最高月
+  const monthMap = {};
+  Object.keys(records).forEach(d => {
+    const key = d.slice(0,7);
+    const v   = calcVol(records[d]);
+    if (!monthMap[key]) monthMap[key] = { vol:0, count:0 };
+    monthMap[key].vol   += v;
+    monthMap[key].count += 1;
+  });
+  const bestMonthEntry = Object.entries(monthMap).sort((a,b) => b[1].vol - a[1].vol)[0];
+
+  return (
+    <div style={{padding:16,paddingBottom:24,background:C.bg,minHeight:'100%'}}>
+      <div style={{fontSize:11,color:C.sub,letterSpacing:2,marginBottom:16,fontWeight:600}}>ANALYSIS</div>
+
+      {/* 今月の記録 */}
+      <div style={{background:C.card,borderRadius:12,border:`1px solid ${C.border}`,
+                   marginBottom:12,overflow:'hidden'}}>
+        <div style={{padding:'11px 16px',background:C.card2,borderBottom:`1px solid ${C.border}`,
+                     fontSize:13,fontWeight:700,color:C.text}}>
+          今月の記録（{today.getFullYear()}年{today.getMonth()+1}月）
+        </div>
+        <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',padding:'14px 16px',gap:12}}>
+          <div style={{textAlign:'center',background:C.card2,borderRadius:10,padding:'12px 8px'}}>
+            <div style={{fontSize:28,fontWeight:800,color:C.accent,lineHeight:1}}>{thisMonthCount}</div>
+            <div style={{fontSize:11,color:C.sub,marginTop:5,fontWeight:600}}>トレーニング回数</div>
+          </div>
+          <div style={{textAlign:'center',background:C.card2,borderRadius:10,padding:'12px 8px'}}>
+            <div style={{fontSize:22,fontWeight:800,color:C.accent,lineHeight:1}}>
+              {(thisMonthVol/1000).toFixed(1)}
+              <span style={{fontSize:13,fontWeight:500,color:C.sub}}>t</span>
+            </div>
+            <div style={{fontSize:11,color:C.sub,marginTop:5,fontWeight:600}}>総重量</div>
+          </div>
+        </div>
+      </div>
+
+      {/* 過去最高月 */}
+      {bestMonthEntry && (
+        <div style={{background:C.card,borderRadius:12,border:`1px solid ${C.border}`,
+                     marginBottom:20,overflow:'hidden'}}>
+          <div style={{height:3,background:`linear-gradient(90deg, #ff8800, #ffcc00)`}}/>
+          <div style={{padding:'11px 16px',background:C.card2,borderBottom:`1px solid ${C.border}`,
+                       fontSize:13,fontWeight:700,color:C.text}}>過去最高月</div>
+          <div style={{padding:'14px 16px'}}>
+            <div style={{fontSize:13,color:C.sub,marginBottom:10,fontWeight:600}}>
+              {fmtMonth(bestMonthEntry[0])}
+            </div>
+            <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12}}>
+              <div style={{textAlign:'center',background:C.card2,borderRadius:10,padding:'12px 8px'}}>
+                <div style={{fontSize:22,fontWeight:800,color:'#ffaa00',lineHeight:1}}>
+                  {(bestMonthEntry[1].vol/1000).toFixed(1)}
+                  <span style={{fontSize:13,fontWeight:500,color:C.sub}}>t</span>
+                </div>
+                <div style={{fontSize:11,color:C.sub,marginTop:5,fontWeight:600}}>総重量</div>
+              </div>
+              <div style={{textAlign:'center',background:C.card2,borderRadius:10,padding:'12px 8px'}}>
+                <div style={{fontSize:28,fontWeight:800,color:'#ffaa00',lineHeight:1}}>
+                  {bestMonthEntry[1].count}
+                </div>
+                <div style={{fontSize:11,color:C.sub,marginTop:5,fontWeight:600}}>トレーニング回数</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* BIG3カード */}
+      <div style={{background:C.card,borderRadius:12,border:`1px solid ${C.border}`,
+                   marginBottom:20,overflow:'hidden'}}>
+        <div style={{height:3,background:`linear-gradient(90deg, ${C.accent}, ${C.success})`}}/>
+        <div style={{padding:'20px 16px 24px',textAlign:'center'}}>
+          <div style={{fontSize:11,color:C.sub,letterSpacing:2,fontWeight:600,marginBottom:8}}>BIG3 合計</div>
+          <div style={{fontSize:56,fontWeight:800,lineHeight:1,color:C.accent}}>
+            {big3Total}<span style={{fontSize:20,fontWeight:500,color:C.sub}}> kg</span>
+          </div>
+          <div style={{display:'flex',justifyContent:'space-around',marginTop:20,
+                       paddingTop:20,borderTop:`1px solid ${C.border}`}}>
+            {BIG3.map(ex => (
+              <div key={ex} style={{textAlign:'center'}}>
+                <div style={{fontSize:11,color:C.sub,marginBottom:6,fontWeight:500}}>{ex}</div>
+                <div style={{fontWeight:700,fontSize:16,color:best[ex]?C.accent:C.border2}}>
+                  {best[ex]?`${best[ex]}kg`:'—'}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* 部位別一覧 */}
+      {Object.entries(allEx).map(([muscle, exs]) => (
+        <div key={muscle} style={{marginBottom:12,background:C.card,borderRadius:12,
+                                  border:`1px solid ${C.border}`,overflow:'hidden'}}>
+          <div style={{display:'flex',alignItems:'center',gap:8,padding:'11px 16px',
+                       background:C.card2,borderBottom:`1px solid ${C.border}`}}>
+            <div style={{width:8,height:8,borderRadius:'50%',background:MUSCLE_COLOR[muscle]||C.sub}}/>
+            <span style={{fontWeight:700,fontSize:14,color:C.text,letterSpacing:.3,flex:1}}>{muscle}</span>
+            <button onClick={() => onMuscleDetail(muscle)}
+              style={{padding:'4px 10px',borderRadius:6,border:`1px solid ${C.border2}`,
+                      background:'transparent',color:C.sub,fontSize:12,cursor:'pointer'}}>詳細</button>
+          </div>
+          {exs.map(ex => (
+            <div key={ex} style={{display:'flex',justifyContent:'space-between',alignItems:'center',
+                                  padding:'11px 16px',borderBottom:`1px solid ${C.border}`}}>
+              <span style={{fontSize:14,color:best[ex]?C.text:C.sub,flex:1,minWidth:0,
+                            overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',marginRight:8}}>
+                {ex}
+              </span>
+              <span style={{fontWeight:700,fontSize:14,color:best[ex]?C.accent:C.border2,flexShrink:0}}>
+                {best[ex]?`${best[ex]}kg`:'未記録'}
+              </span>
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ── 部位別詳細画面 ────────────────────────────────
+function MuscleDetailView({ muscle, records, customEx, onBack }) {
+  const mc  = MUSCLE_COLOR[muscle] || C.sub;
+  const exs = [...(EXERCISES[muscle] || []), ...(customEx[muscle] || [])];
+  const [openEx, setOpenEx] = useState(null);
+
+  const exData = exs.map(ex => {
+    const history = Object.entries(records)
+      .filter(([, day]) => day[ex] && day[ex].length > 0)
+      .map(([date, day]) => ({ date, sets: day[ex] }))
+      .sort((a, b) => b.date.localeCompare(a.date));
+    if (!history.length) return null;
+    const globalMax = Math.max(...history.flatMap(({ sets }) => sets.map(s => s.weight || 0)));
+    return { ex, history, globalMax };
+  }).filter(Boolean);
+
+  return (
+    <div style={{display:'flex',flexDirection:'column',height:'100vh',background:C.bg}}>
+      <div style={{display:'flex',alignItems:'center',padding:'14px 16px',
+                   borderBottom:`2px solid ${mc}`,background:C.card}}>
+        <button onClick={onBack}
+          style={{border:'none',background:'none',color:mc,fontSize:15,
+                  fontWeight:700,cursor:'pointer',marginRight:12,padding:'4px 0',flexShrink:0}}>
+          ← 戻る
+        </button>
+        <div style={{flex:1,minWidth:0}}>
+          <div style={{fontSize:10,color:C.sub,letterSpacing:1.5,fontWeight:600,marginBottom:2}}>
+            MUSCLE DETAIL
+          </div>
+          <h1 style={{fontSize:20,fontWeight:700,color:mc}}>{muscle}</h1>
+        </div>
+      </div>
+
+      <div style={{flex:1,overflowY:'auto',padding:16}}>
+        {exData.length === 0 && (
+          <div style={{textAlign:'center',color:C.sub,marginTop:70}}>
+            <div style={{fontSize:40,marginBottom:12}}>📋</div>
+            <div style={{fontSize:15}}>記録がありません</div>
+          </div>
+        )}
+        {exData.map(({ ex, history, globalMax }) => {
+          const isOpen = openEx === ex;
+          return (
+            <div key={ex} style={{marginBottom:10,background:C.card,borderRadius:12,
+                                  border:`1px solid ${isOpen ? mc+'88' : C.border}`,overflow:'hidden'}}>
+              {/* アコーディオンヘッダー */}
+              <button onClick={() => setOpenEx(isOpen ? null : ex)}
+                style={{width:'100%',display:'flex',justifyContent:'space-between',alignItems:'center',
+                        padding:'14px 16px',background:'none',border:'none',cursor:'pointer',textAlign:'left'}}>
+                <span style={{fontSize:15,fontWeight:700,color:C.text,flex:1,minWidth:0,
+                              overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',marginRight:10}}>
+                  {ex}
+                </span>
+                <div style={{display:'flex',alignItems:'center',gap:10,flexShrink:0}}>
+                  <div>
+                    <span style={{fontSize:15,fontWeight:800,color:mc}}>{globalMax}</span>
+                    <span style={{fontSize:11,color:C.sub}}> kg</span>
+                  </div>
+                  <span style={{color:mc,fontSize:18,display:'inline-block',
+                                transition:'transform .2s',
+                                transform:isOpen?'rotate(90deg)':'rotate(0deg)'}}>›</span>
+                </div>
+              </button>
+
+              {/* 展開時：全記録履歴 */}
+              {isOpen && (
+                <div style={{borderTop:`1px solid ${mc}44`}}>
+                  {history.map(({ date, sets }) => (
+                    <div key={date} style={{borderBottom:`1px solid ${C.border}`}}>
+                      <div style={{padding:'7px 16px',background:C.card2,
+                                   fontSize:12,fontWeight:600,color:C.sub,letterSpacing:.3}}>
+                        {fmtDate(date)}
+                      </div>
+                      <div style={{padding:'6px 12px 8px'}}>
+                        {sets.map((s, i) => {
+                          const isPR = s.weight === globalMax;
+                          return (
+                            <div key={i} style={{
+                              display:'flex',justifyContent:'space-between',alignItems:'center',
+                              padding:'7px 10px',margin:'3px 0',borderRadius:7,
+                              background: isPR ? `${mc}18` : 'transparent',
+                              border: isPR ? `1px solid ${mc}55` : '1px solid transparent',
+                            }}>
+                              <div style={{display:'flex',alignItems:'center',gap:6}}>
+                                <span style={{color:C.sub,fontSize:12,fontWeight:600,minWidth:38}}>
+                                  SET {i+1}
+                                </span>
+                                {isPR && (
+                                  <span style={{fontSize:9,fontWeight:800,color:mc,letterSpacing:.8,
+                                                background:`${mc}25`,padding:'2px 6px',borderRadius:4}}>
+                                    BEST
+                                  </span>
+                                )}
+                              </div>
+                              <div style={{display:'flex',alignItems:'baseline',gap:3}}>
+                                <span style={{fontWeight:700,fontSize:16,color:isPR?mc:C.text}}>{s.weight}</span>
+                                <span style={{color:C.sub,fontSize:12}}>kg</span>
+                                <span style={{color:C.border2,fontSize:12,margin:'0 4px'}}>×</span>
+                                <span style={{fontWeight:700,fontSize:16,color:isPR?mc:C.text}}>{s.reps}</span>
+                                <span style={{color:C.sub,fontSize:12}}>回</span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ── 種目別履歴画面 ────────────────────────────────
+function ExerciseHistoryView({ exercise, records, onBack }) {
+  const history = Object.entries(records)
+    .filter(([, day]) => day[exercise] && day[exercise].length > 0)
+    .map(([date, day]) => ({ date, sets: day[exercise] }))
+    .sort((a, b) => b.date.localeCompare(a.date));
+
+  const globalMax = history.length > 0
+    ? Math.max(...history.flatMap(({ sets }) => sets.map(s => s.weight || 0)))
+    : 0;
+
+  return (
+    <div style={{display:'flex',flexDirection:'column',height:'100vh',background:C.bg}}>
+      {/* ヘッダー */}
+      <div style={{display:'flex',alignItems:'center',padding:'14px 16px',
+                   borderBottom:`1px solid ${C.border}`,background:C.card}}>
+        <button onClick={onBack}
+          style={{border:'none',background:'none',color:C.accent,fontSize:15,
+                  fontWeight:700,cursor:'pointer',marginRight:12,padding:'4px 0',flexShrink:0}}>
+          ← 戻る
+        </button>
+        <div style={{flex:1,minWidth:0}}>
+          <div style={{fontSize:10,color:C.sub,letterSpacing:1.5,fontWeight:600,marginBottom:2}}>
+            EXERCISE HISTORY
+          </div>
+          <h1 style={{fontSize:20,fontWeight:700,color:C.text,overflow:'hidden',
+                      textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{exercise}</h1>
+        </div>
+        <span style={{fontSize:12,color:C.sub,flexShrink:0,marginLeft:8}}>{history.length}回</span>
+      </div>
+
+      {/* 最高重量バナー */}
+      {globalMax > 0 && (
+        <div style={{padding:'10px 16px',background:`${C.accent}15`,
+                     borderBottom:`1px solid ${C.accent}44`,
+                     display:'flex',alignItems:'center',gap:8}}>
+          <span style={{fontSize:11,color:C.sub,fontWeight:600,letterSpacing:.5}}>最高重量</span>
+          <span style={{fontSize:18,fontWeight:800,color:C.accent}}>{globalMax}<span style={{fontSize:13,fontWeight:500}}> kg</span></span>
+        </div>
+      )}
+
+      <div style={{flex:1,overflowY:'auto',padding:16}}>
+        {history.length === 0 && (
+          <div style={{textAlign:'center',color:C.sub,marginTop:70}}>
+            <div style={{fontSize:40,marginBottom:12}}>📋</div>
+            <div style={{fontSize:15}}>記録がありません</div>
+          </div>
+        )}
+        {history.map(({ date, sets }) => {
+          const sessionMax = Math.max(...sets.map(s => s.weight || 0));
+          return (
+            <div key={date} style={{marginBottom:12,background:C.card,borderRadius:12,
+                                    border:`1px solid ${C.border}`,overflow:'hidden'}}>
+              <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',
+                           padding:'10px 16px',background:C.card2,borderBottom:`1px solid ${C.border}`}}>
+                <span style={{fontSize:13,fontWeight:600,color:C.text}}>{fmtDate(date)}</span>
+                <span style={{fontSize:12,color:C.sub}}>{sets.length}セット</span>
+              </div>
+              <div style={{padding:'6px 12px 10px'}}>
+                {sets.map((s, i) => {
+                  const isPR = globalMax > 0 && s.weight === globalMax;
+                  return (
+                    <div key={i} style={{
+                      display:'flex',justifyContent:'space-between',alignItems:'center',
+                      padding:'9px 10px',margin:'4px 0',borderRadius:8,
+                      background: isPR ? `${C.accent}18` : 'transparent',
+                      border: isPR ? `1px solid ${C.accent}55` : '1px solid transparent',
+                    }}>
+                      <div style={{display:'flex',alignItems:'center',gap:6}}>
+                        <span style={{color:C.sub,fontSize:12,fontWeight:600,minWidth:38}}>
+                          SET {i+1}
+                        </span>
+                        {isPR && (
+                          <span style={{fontSize:9,fontWeight:800,color:C.accent,letterSpacing:.8,
+                                        background:`${C.accent}25`,padding:'2px 6px',borderRadius:4}}>
+                            BEST
+                          </span>
+                        )}
+                      </div>
+                      <div style={{display:'flex',alignItems:'baseline',gap:3}}>
+                        <span style={{fontWeight:700,fontSize:17,
+                                      color: isPR ? C.accent : C.text}}>{s.weight}</span>
+                        <span style={{color:C.sub,fontSize:12}}>kg</span>
+                        <span style={{color:C.border2,fontSize:12,margin:'0 4px'}}>×</span>
+                        <span style={{fontWeight:700,fontSize:17,
+                                      color: isPR ? C.accent : C.text}}>{s.reps}</span>
+                        <span style={{color:C.sub,fontSize:12}}>回</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ── 筋トレ：設定サブタブ（トレーニング目標）────────
+function WorkoutSettingsTab() {
+  const SETTINGS_KEY = 'fit_workout_settings';
+  const loadS = () => loadJSON(SETTINGS_KEY, {});
+  const saveS = s => saveJSON(SETTINGS_KEY, s);
+  const [settings, setSettings] = useState(loadS);
+  const [saved, setSaved] = useState(false);
+  const update = (k,v) => setSettings(s => ({...s,[k]:v}));
+  const save = () => { saveS(settings); setSaved(true); setTimeout(()=>setSaved(false),2000); };
+  const inp = {width:'100%',padding:'12px 14px',border:`1px solid ${C.border2}`,
+               borderRadius:8,fontSize:15,background:C.card2,color:C.text};
+  return (
+    <div style={{padding:16,paddingBottom:32}}>
+      <div style={{background:C.card,borderRadius:12,border:`1px solid ${C.border}`,marginBottom:12,overflow:'hidden'}}>
+        <div style={{padding:'12px 16px',background:C.card2,borderBottom:`1px solid ${C.border}`,fontSize:14,fontWeight:700,color:C.text}}>週のトレーニング目標回数</div>
+        <div style={{padding:'16px'}}>
+          <div style={{display:'flex',gap:6,justifyContent:'center'}}>
+            {[1,2,3,4,5,6,7].map(n => (
+              <button key={n} onClick={() => update('weeklyGoal',n)}
+                style={{width:36,height:36,borderRadius:'50%',border:'none',cursor:'pointer',fontSize:14,fontWeight:700,
+                        background:settings.weeklyGoal===n?C.accent:C.card2,color:settings.weeklyGoal===n?'#fff':C.sub}}>{n}</button>
+            ))}
+          </div>
+          {settings.weeklyGoal && (
+            <div style={{textAlign:'center',marginTop:12,fontSize:13,color:C.sub}}>週{settings.weeklyGoal}回のトレーニング</div>
+          )}
+        </div>
+      </div>
+      <div style={{background:C.card,borderRadius:12,border:`1px solid ${C.border}`,marginBottom:20,overflow:'hidden'}}>
+        <div style={{padding:'12px 16px',background:C.card2,borderBottom:`1px solid ${C.border}`,fontSize:14,fontWeight:700,color:C.text}}>目標達成期限</div>
+        <div style={{padding:16}}>
+          <input type="date" value={settings.targetDate||''} onChange={e=>update('targetDate',e.target.value)} style={inp}/>
+        </div>
+      </div>
+      <button onClick={save}
+        style={{width:'100%',padding:15,border:'none',borderRadius:10,fontSize:15,fontWeight:700,
+                cursor:'pointer',marginBottom:20,background:saved?'#00aa55':C.accent,color:'#fff',transition:'background .3s'}}>
+        {saved?'✓ 保存しました':'設定を保存'}
+      </button>
+      <div style={{padding:'12px 14px',background:'rgba(0,136,255,.08)',border:`1px solid rgba(0,136,255,.25)`,
+                   borderRadius:10,fontSize:12,color:C.sub,lineHeight:1.6}}>
+        💡 目標タイプ・身体情報・推奨カロリー／PFCの設定は「設定」タブにまとまっています。
+      </div>
+    </div>
+  );
+}
+
+/* ════════════════════════════════════════════════════════════════
+   食事タブ
+   ════════════════════════════════════════════════════════════════ */
+const Spinner = () => (
+  <span style={{display:'inline-block',width:16,height:16,
+    border:'2px solid rgba(255,255,255,.2)',borderTopColor:'#fff',
+    borderRadius:'50%',animation:'spin 0.7s linear infinite'}}/>
+);
+
+function MealsTab({ meals, update }) {
+  const [date,     setDate]     = useState(toDS(new Date()));
+  const [showForm, setShowForm] = useState(false);
+  const [showScan, setShowScan] = useState(false);
+  const [prefill,  setPrefill]  = useState(null);
+
+  const dayMeals = meals.filter(m => m.date === date)
+    .sort((a,b) => (a.time||'').localeCompare(b.time||''));
+
+  const totals = dayMeals.reduce((a,m) => ({
+    calories: (a.calories||0) + (m.calories||0),
+    protein:  (a.protein ||0) + (m.protein ||0),
+    fat:      (a.fat     ||0) + (m.fat     ||0),
+    carbs:    (a.carbs   ||0) + (m.carbs   ||0),
+  }), {});
+  const rnd1 = n => Math.round((n||0)*10)/10;
+
+  const addMeal = rec => update([{ id: Date.now(), ...rec }, ...meals]);
+  const deleteMeal = id => update(meals.filter(m => m.id !== id));
+
+  const grouped = {};
+  MEAL_TYPES.forEach(t => grouped[t] = dayMeals.filter(m => m.mealType === t));
+
+  const shiftDate = delta => {
+    const d = new Date(date+'T00:00:00');
+    d.setDate(d.getDate()+delta);
+    setDate(toDS(d));
+  };
+  const isToday = date === toDS(new Date());
+
+  const openManual = (pf) => { setPrefill(pf || null); setShowForm(true); setShowScan(false); };
+  const openScan   = () => { setShowScan(true); setShowForm(false); };
+
+  return (
+    <div style={{background:C.bg,minHeight:'100%',paddingBottom:24}}>
+      {/* 日付切替 */}
+      <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'16px 16px 12px'}}>
+        <button onClick={() => shiftDate(-1)}
+          style={{border:`1px solid ${C.border}`,background:C.card,color:C.accent,
+                  fontSize:18,cursor:'pointer',padding:'7px 14px',borderRadius:8,lineHeight:1}}>‹</button>
+        <div style={{textAlign:'center'}}>
+          <div style={{fontSize:10,color:C.sub,letterSpacing:2,fontWeight:600,marginBottom:2}}>MEALS</div>
+          <div style={{fontSize:17,fontWeight:700,color:C.text}}>{fmtDate(date)}</div>
+          {!isToday && (
+            <button onClick={() => setDate(toDS(new Date()))}
+              style={{marginTop:4,border:'none',background:'none',color:C.accent,fontSize:11,cursor:'pointer',fontWeight:600}}>
+              今日に戻る
+            </button>
+          )}
+        </div>
+        <button onClick={() => shiftDate(1)}
+          style={{border:`1px solid ${C.border}`,background:C.card,color:C.accent,
+                  fontSize:18,cursor:'pointer',padding:'7px 14px',borderRadius:8,lineHeight:1}}>›</button>
+      </div>
+
+      {/* 合計カード */}
+      <div style={{margin:'0 16px 16px',background:C.card,borderRadius:16,
+                   border:`1px solid ${C.border}`,overflow:'hidden'}}>
+        <div style={{height:3,background:`linear-gradient(90deg, ${C.accent}, ${C.success})`}}/>
+        <div style={{padding:'11px 16px',background:C.card2,borderBottom:`1px solid ${C.border}`,
+                     fontSize:13,fontWeight:700,color:C.text}}>
+          この日の合計
+        </div>
+        <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:1,background:C.border}}>
+          <MacroCard label="カロリー"  value={Math.round(totals.calories||0)} unit="kcal" color={C.accent}  large/>
+          <MacroCard label="タンパク質" value={rnd1(totals.protein)}            unit="g"    color="#4ecdc4"/>
+          <MacroCard label="脂質"      value={rnd1(totals.fat)}                unit="g"    color="#feca57"/>
+          <MacroCard label="炭水化物"   value={rnd1(totals.carbs)}              unit="g"    color="#ff6b6b"/>
+        </div>
+      </div>
+
+      {/* 追加ボタン */}
+      <div style={{display:'flex',gap:10,margin:'0 16px 16px'}}>
+        <button onClick={() => openManual(null)}
+          style={{flex:1,padding:14,background:C.accent,color:'#fff',border:'none',
+                  borderRadius:12,fontSize:14,fontWeight:700,cursor:'pointer'}}>
+          ＋ 手動で追加
+        </button>
+        <button onClick={openScan}
+          style={{flex:1,padding:14,background:'transparent',color:C.accent,
+                  border:`1.5px solid ${C.accent}`,borderRadius:12,fontSize:14,fontWeight:700,cursor:'pointer'}}>
+          📷 スキャンして追加
+        </button>
+      </div>
+
+      {/* 食事一覧（朝/昼/夜/間食） */}
+      <div style={{padding:'0 16px'}}>
+        {dayMeals.length === 0 && (
+          <div style={{textAlign:'center',color:C.sub,marginTop:50,marginBottom:30}}>
+            <div style={{fontSize:40,marginBottom:12}}>🍽️</div>
+            <div style={{fontSize:15}}>まだ記録がありません</div>
+          </div>
+        )}
+        {MEAL_TYPES.map(type => grouped[type].length > 0 && (
+          <div key={type} style={{marginBottom:18}}>
+            <div style={{display:'flex',alignItems:'center',gap:6,marginBottom:8}}>
+              <span style={{fontSize:15}}>{MEAL_ICON[type]}</span>
+              <span style={{fontSize:13,fontWeight:700,color:C.text}}>{type}</span>
+              <span style={{fontSize:11,color:C.sub}}>
+                計 {Math.round(grouped[type].reduce((s,m)=>s+(m.calories||0),0))} kcal
+              </span>
+            </div>
+            {grouped[type].map(m => <MealCard key={m.id} meal={m} onDelete={() => deleteMeal(m.id)}/>)}
+          </div>
+        ))}
+      </div>
+
+      {showForm && (
+        <ManualMealModal
+          date={date}
+          prefill={prefill}
+          onSave={rec => { addMeal(rec); setShowForm(false); setPrefill(null); }}
+          onClose={() => { setShowForm(false); setPrefill(null); }}
+        />
+      )}
+      {showScan && (
+        <ScanModal
+          onUseResult={(name, result) => {
+            setShowScan(false);
+            openManual({ name, ...result });
+          }}
+          onClose={() => setShowScan(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+const MacroCard = ({ label, value, unit, color, large }) => (
+  <div style={{background:C.card,padding:large?'18px 16px':'14px 16px',textAlign:'center'}}>
+    <div style={{fontSize:11,color:C.sub,fontWeight:600,letterSpacing:.5,marginBottom:8}}>{label}</div>
+    <div style={{fontSize:large?34:26,fontWeight:800,color,lineHeight:1}}>
+      {value !== null && value !== undefined && !Number.isNaN(value) ? value : '—'}
+    </div>
+    <div style={{fontSize:11,color:C.sub,marginTop:4}}>{unit}</div>
+  </div>
+);
+
+function MealCard({ meal: m, onDelete }) {
+  const [open, setOpen] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  return (
+    <div style={{marginBottom:8,background:C.card,borderRadius:12,
+                 border:`1px solid ${C.border}`,overflow:'hidden'}}>
+      <button onClick={() => setOpen(o=>!o)}
+        style={{width:'100%',display:'flex',justifyContent:'space-between',alignItems:'center',
+                padding:'12px 16px',background:'none',border:'none',cursor:'pointer',textAlign:'left',gap:12}}>
+        <div style={{flex:1,minWidth:0}}>
+          <div style={{display:'flex',alignItems:'center',gap:8,marginBottom:3}}>
+            <span style={{fontSize:14,fontWeight:700,color:C.text,overflow:'hidden',
+                          textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{m.name || '(名称未設定)'}</span>
+            {m.fromScan && <span style={{fontSize:9,fontWeight:700,color:C.accent,background:`${C.accent}22`,
+                                         padding:'1px 6px',borderRadius:4,flexShrink:0}}>📷 SCAN</span>}
+          </div>
+          <div style={{fontSize:11,color:C.sub}}>
+            {m.time}　{m.calories ?? '—'} kcal　P:{m.protein??'—'}g F:{m.fat??'—'}g C:{m.carbs??'—'}g
+          </div>
+        </div>
+        <span style={{color:C.accent,fontSize:16,flexShrink:0,
+                      transition:'transform .2s',transform:open?'rotate(90deg)':'none'}}>›</span>
+      </button>
+      {open && (
+        <div style={{borderTop:`1px solid ${C.border}`,padding:'10px 16px'}}>
+          {!confirm ? (
+            <button onClick={() => setConfirm(true)}
+              style={{width:'100%',padding:'10px',background:'transparent',color:C.danger,
+                      border:`1px solid rgba(255,68,68,.4)`,borderRadius:8,fontSize:13,cursor:'pointer'}}>
+              この記録を削除
+            </button>
+          ) : (
+            <div style={{display:'flex',gap:8}}>
+              <button onClick={onDelete}
+                style={{flex:1,padding:'10px',background:C.danger,color:'#fff',
+                        border:'none',borderRadius:8,fontSize:13,cursor:'pointer',fontWeight:700}}>削除する</button>
+              <button onClick={() => setConfirm(false)}
+                style={{flex:1,padding:'10px',background:C.card2,color:C.sub,
+                        border:`1px solid ${C.border}`,borderRadius:8,fontSize:13,cursor:'pointer'}}>キャンセル</button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── 手動入力モーダル（スキャン結果のプレフィルにも対応）──
+function ManualMealModal({ date, prefill, onSave, onClose }) {
+  const [mealType, setMealType] = useState(prefill?.mealType || '朝食');
+  const [name,     setName]     = useState(prefill?.name || '');
+  const [calories, setCalories] = useState(prefill?.calories ?? '');
+  const [protein,  setProtein]  = useState(prefill?.protein ?? '');
+  const [fat,      setFat]      = useState(prefill?.fat ?? '');
+  const [carbs,    setCarbs]    = useState(prefill?.carbs ?? '');
+
+  const inp = {width:'100%',padding:'12px 14px',border:`1px solid ${C.border2}`,borderRadius:8,
+               fontSize:15,background:C.card2,color:C.text};
+  const lbl = {fontSize:11,color:C.sub,fontWeight:600,marginBottom:6,letterSpacing:.5};
+
+  const numOrNull = v => { const n = parseFloat(v); return Number.isNaN(n) ? null : n; };
+
+  const save = () => {
+    if (!name.trim()) return;
+    onSave({
+      date,
+      time: new Date().toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'}),
+      mealType,
+      name: name.trim(),
+      calories: numOrNull(calories),
+      protein:  numOrNull(protein),
+      fat:      numOrNull(fat),
+      carbs:    numOrNull(carbs),
+      fromScan: !!prefill?.fromScan,
+    });
+  };
+
+  return (
+    <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,.8)',display:'flex',
+                 alignItems:'flex-end',zIndex:200}} onClick={onClose}>
+      <div style={{background:C.card,width:'100%',maxWidth:430,margin:'0 auto',maxHeight:'88vh',overflowY:'auto',
+                   borderRadius:'16px 16px 0 0',padding:'20px 20px 36px',
+                   border:`1px solid ${C.border}`,borderBottom:'none'}}
+           onClick={e => e.stopPropagation()}>
+        <div style={{width:36,height:3,background:C.border2,borderRadius:2,margin:'0 auto 20px'}}/>
+        <div style={{fontWeight:700,fontSize:15,marginBottom:18,textAlign:'center',color:C.text}}>
+          {prefill?.fromScan ? 'スキャン結果を保存' : '食事を記録'}
+        </div>
+
+        <div style={{marginBottom:14}}>
+          <div style={lbl}>区分</div>
+          <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:6}}>
+            {MEAL_TYPES.map(t => (
+              <button key={t} onClick={() => setMealType(t)}
+                style={{padding:'10px 4px',borderRadius:8,border:'none',cursor:'pointer',fontSize:12,fontWeight:600,
+                        background:mealType===t?C.accent:C.card2,color:mealType===t?'#fff':C.sub}}>
+                {MEAL_ICON[t]} {t}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div style={{marginBottom:14}}>
+          <div style={lbl}>食品名</div>
+          <input type="text" value={name} onChange={e=>setName(e.target.value)}
+                 placeholder="例：チキンサラダ" style={inp}/>
+        </div>
+
+        <div style={{marginBottom:14}}>
+          <div style={lbl}>カロリー (kcal)</div>
+          <input type="number" inputMode="decimal" value={calories}
+                 onChange={e=>setCalories(e.target.value)} placeholder="0" style={inp}/>
+        </div>
+
+        <div style={{display:'grid',gridTemplateColumns:'1fr 1fr 1fr',gap:10,marginBottom:18}}>
+          <div><div style={lbl}>P (g)</div>
+            <input type="number" inputMode="decimal" value={protein} onChange={e=>setProtein(e.target.value)} placeholder="0" style={inp}/></div>
+          <div><div style={lbl}>F (g)</div>
+            <input type="number" inputMode="decimal" value={fat} onChange={e=>setFat(e.target.value)} placeholder="0" style={inp}/></div>
+          <div><div style={lbl}>C (g)</div>
+            <input type="number" inputMode="decimal" value={carbs} onChange={e=>setCarbs(e.target.value)} placeholder="0" style={inp}/></div>
+        </div>
+
+        <button onClick={save} disabled={!name.trim()}
+          style={{width:'100%',padding:14,background:name.trim()?C.accent:C.card2,
+                  color:name.trim()?'#fff':C.sub,border:'none',borderRadius:8,fontSize:15,
+                  fontWeight:700,cursor:name.trim()?'pointer':'default',marginBottom:10}}>保存</button>
+        <button onClick={onClose}
+          style={{width:'100%',padding:14,background:C.card2,color:C.sub,
+                  border:`1px solid ${C.border}`,borderRadius:8,fontSize:15,cursor:'pointer'}}>キャンセル</button>
+      </div>
+    </div>
+  );
+}
+
+// ── スキャンモーダル（nutrition.html の ScanTab を移植） ──
+function ScanModal({ onUseResult, onClose }) {
+  const [img,     setImg]     = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [result,  setResult]  = useState(null);
+  const [error,   setError]   = useState('');
+  const fileRef = useRef();
+  const apiKey = loadApiKey();
+
+  const handleFile = file => {
+    if (!file || !file.type.startsWith('image/')) return;
+    const reader = new FileReader();
+    reader.onload = e => {
+      const dataUrl = e.target.result;
+      setImg({ dataUrl, base64: dataUrl.split(',')[1], mediaType: file.type });
+      setResult(null); setError('');
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const analyze = async () => {
+    if (!img) return;
+    if (!apiKey) { setError('設定タブでClaude APIキーを入力してください'); return; }
+    setLoading(true); setError(''); setResult(null);
+    try {
+      const res = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-api-key': apiKey,
+          'anthropic-version': '2023-06-01',
+          'anthropic-dangerous-direct-browser-access': 'true',
+        },
+        body: JSON.stringify({
+          model: 'claude-haiku-4-5',
+          max_tokens: 512,
+          messages: [{
+            role: 'user',
+            content: [
+              { type: 'image', source: { type: 'base64', media_type: img.mediaType, data: img.base64 } },
+              { type: 'text', text: `栄養成分表の画像から数値を読み取り、以下のJSONのみ返してください（説明不要）:
+{"name":"食品名orNull","calories":数値orNull,"protein":数値orNull,"fat":数値orNull,"carbs":数値orNull,"serving":"文字列orNull","notes":"補足orNull"}
+name=食品・商品名, calories=エネルギー(kcal), protein=タンパク質(g), fat=脂質(g), carbs=炭水化物(g), serving=1食あたり量` }
+            ]
+          }]
+        })
+      });
+      if (!res.ok) {
+        const e = await res.json().catch(() => ({}));
+        throw new Error(e.error?.message || `APIエラー (${res.status})`);
+      }
+      const data = await res.json();
+      const text = data.content?.[0]?.text || '';
+      const m = text.match(/\{[\s\S]*\}/);
+      if (!m) throw new Error('レスポンスの解析に失敗しました');
+      setResult(JSON.parse(m[0]));
+    } catch(e) {
+      setError(e.message || '分析中にエラーが発生しました');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const reset = () => { setImg(null); setResult(null); setError(''); };
+
+  const useResult = () => {
+    if (!result) return;
+    onUseResult(result.name || '', {
+      calories: result.calories ?? null,
+      protein:  result.protein  ?? null,
+      fat:      result.fat      ?? null,
+      carbs:    result.carbs    ?? null,
+      fromScan: true,
+    });
+  };
+
+  return (
+    <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,.85)',zIndex:200,
+                 display:'flex',flexDirection:'column'}}>
+      <div style={{display:'flex',alignItems:'center',padding:'14px 16px',
+                   borderBottom:`1px solid ${C.border}`,background:C.card,flexShrink:0}}>
+        <button onClick={onClose}
+          style={{border:'none',background:'none',color:C.accent,fontSize:15,
+                  fontWeight:700,cursor:'pointer',marginRight:12}}>‹ 閉じる</button>
+        <h1 style={{fontSize:16,fontWeight:700,color:C.text,flex:1}}>📷 栄養成分表をスキャン</h1>
+      </div>
+      <div style={{flex:1,overflowY:'auto',padding:16,maxWidth:430,width:'100%',margin:'0 auto'}}>
+        <div
+          onClick={() => !img && fileRef.current?.click()}
+          onDragOver={e => e.preventDefault()}
+          onDrop={e => { e.preventDefault(); handleFile(e.dataTransfer.files[0]); }}
+          style={{position:'relative',borderRadius:16,overflow:'hidden',marginBottom:16,
+                  border: img ? 'none' : `2px dashed ${C.border2}`,
+                  background: img ? '#000' : C.card,
+                  minHeight: img ? 100 : 200,
+                  display:'flex',alignItems:'center',justifyContent:'center',
+                  cursor: img ? 'default' : 'pointer'}}>
+          {img ? (
+            <>
+              <img src={img.dataUrl} alt="nutrition label"
+                style={{width:'100%',maxHeight:280,objectFit:'contain',display:'block'}}/>
+              {!loading && (
+                <button onClick={e => { e.stopPropagation(); reset(); }}
+                  style={{position:'absolute',top:10,right:10,width:32,height:32,borderRadius:'50%',
+                          background:'rgba(0,0,0,.8)',border:`1px solid ${C.border2}`,
+                          color:C.text,fontSize:20,cursor:'pointer',lineHeight:1,
+                          display:'flex',alignItems:'center',justifyContent:'center'}}>×</button>
+              )}
+            </>
+          ) : (
+            <div style={{textAlign:'center',padding:32,userSelect:'none'}}>
+              <div style={{fontSize:48,marginBottom:12}}>📷</div>
+              <div style={{color:C.text,fontSize:15,fontWeight:600,marginBottom:6}}>栄養成分表をアップロード</div>
+              <div style={{color:C.sub,fontSize:13}}>タップまたはドラッグ＆ドロップ</div>
+            </div>
+          )}
+        </div>
+        <input ref={fileRef} type="file" accept="image/*"
+          style={{display:'none'}} onChange={e => handleFile(e.target.files[0])}/>
+
+        {img && !result && (
+          <button onClick={analyze} disabled={loading}
+            style={{width:'100%',padding:15,borderRadius:12,border:'none',
+                    fontSize:15,fontWeight:700,marginBottom:16,
+                    cursor: loading ? 'default' : 'pointer',
+                    background: loading ? C.card2 : C.accent,
+                    color: loading ? C.sub : '#fff',
+                    boxShadow: loading ? 'none' : '0 4px 20px rgba(0,136,255,.35)',
+                    display:'flex',alignItems:'center',justifyContent:'center',gap:8}}>
+            {loading ? <><Spinner/> AIが読み取り中...</> : '🔍 栄養素を読み取る'}
+          </button>
+        )}
+
+        {error && (
+          <div style={{padding:'12px 14px',borderRadius:10,marginBottom:16,lineHeight:1.6,
+                       background:'rgba(255,68,68,.1)',border:`1px solid rgba(255,68,68,.3)`,
+                       color:'#ff8888',fontSize:13}}>
+            ⚠️ {error}
+          </div>
+        )}
+
+        {result && (
+          <>
+            <div style={{background:C.card,borderRadius:16,border:`1px solid ${C.border}`,
+                         overflow:'hidden',marginBottom:12}}>
+              <div style={{height:3,background:`linear-gradient(90deg, ${C.accent}, ${C.success})`}}/>
+              <div style={{padding:'12px 16px',background:C.card2,borderBottom:`1px solid ${C.border}`,
+                           display:'flex',justifyContent:'space-between',alignItems:'center'}}>
+                <span style={{fontSize:14,fontWeight:700,color:C.text}}>{result.name || '分析結果'}</span>
+                {result.serving && <span style={{fontSize:12,color:C.sub}}>1食: {result.serving}</span>}
+              </div>
+              <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:1,background:C.border}}>
+                <MacroCard label="カロリー"  value={result.calories} unit="kcal" color={C.accent}  large/>
+                <MacroCard label="タンパク質" value={result.protein}  unit="g"    color="#4ecdc4"/>
+                <MacroCard label="脂質"      value={result.fat}      unit="g"    color="#feca57"/>
+                <MacroCard label="炭水化物"   value={result.carbs}    unit="g"    color="#ff6b6b"/>
+              </div>
+              {result.notes && (
+                <div style={{padding:'10px 16px',fontSize:12,color:C.sub,
+                             borderTop:`1px solid ${C.border}`,lineHeight:1.6}}>{result.notes}</div>
+              )}
+            </div>
+            <button onClick={useResult}
+              style={{width:'100%',padding:14,borderRadius:12,border:'none',fontSize:15,
+                      fontWeight:700,cursor:'pointer',marginBottom:10,
+                      background:'#00aa55',color:'#fff',boxShadow:'0 4px 16px rgba(0,170,85,.3)'}}>
+              ✓ この内容で記録フォームへ
+            </button>
+            <button onClick={reset}
+              style={{width:'100%',padding:13,borderRadius:12,background:'transparent',
+                      border:`1px solid ${C.border}`,color:C.sub,fontSize:14,cursor:'pointer'}}>
+              新しい写真をスキャン
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ════════════════════════════════════════════════════════════════
+   体重タブ
+   ════════════════════════════════════════════════════════════════ */
+function WeightTab({ weights, update }) {
+  const todayStr = toDS(new Date());
+  const [range, setRange] = useState(30); // 30 / 90 / 0(全期間)
+  const [w,  setW]  = useState(weights[todayStr]?.weight  ?? '');
+  const [bf, setBf] = useState(weights[todayStr]?.bodyFat ?? '');
+  const [saved, setSaved] = useState(false);
+
+  const save = () => {
+    const weight = parseFloat(w);
+    if (Number.isNaN(weight) || weight <= 0) return;
+    const bodyFat = bf === '' ? null : (Number.isNaN(parseFloat(bf)) ? null : parseFloat(bf));
+    const next = { ...weights, [todayStr]: { weight, bodyFat } };
+    update(next);
+    setSaved(true); setTimeout(()=>setSaved(false), 2000);
+  };
+
+  const dates = Object.keys(weights).sort((a,b) => b.localeCompare(a));
+  const inp = {width:'100%',padding:'12px 14px',border:`1px solid ${C.border2}`,borderRadius:8,
+               fontSize:15,background:C.card2,color:C.text};
+  const lbl = {fontSize:11,color:C.sub,fontWeight:600,marginBottom:6,letterSpacing:.5};
+
+  // BMI
+  const body = loadBody();
+  const heightCm = parseFloat(body.height) || 0;
+  const bmi = (heightCm > 0 && w) ? (parseFloat(w) / Math.pow(heightCm/100,2)) : null;
+
+  // グラフ用データ（範囲フィルタ）
+  let chartDates = [...dates].reverse(); // 古い→新しい
+  if (range > 0) {
+    const cutoff = new Date(); cutoff.setDate(cutoff.getDate() - (range-1));
+    const cutoffStr = toDS(cutoff);
+    chartDates = chartDates.filter(d => d >= cutoffStr);
+  }
+  const chartData = chartDates.map(d => {
+    const dt = new Date(d+'T00:00:00');
+    return { label: `${dt.getMonth()+1}/${dt.getDate()}`, value: weights[d].weight };
+  });
+
+  const RANGES = [[30,'30日'],[90,'90日'],[0,'全期間']];
+
+  return (
+    <div style={{padding:'16px 16px 28px',background:C.bg,minHeight:'100%'}}>
+      <div style={{fontSize:11,color:C.sub,letterSpacing:2,marginBottom:16,fontWeight:600}}>WEIGHT</div>
+
+      {/* 今日の体重入力 */}
+      <div style={{background:C.card,borderRadius:12,border:`1px solid ${C.border}`,marginBottom:16,overflow:'hidden'}}>
+        <div style={{padding:'12px 16px',background:C.card2,borderBottom:`1px solid ${C.border}`,
+                     fontSize:14,fontWeight:700,color:C.text}}>
+          今日の体重（{fmtDate(todayStr)}）
+        </div>
+        <div style={{padding:16}}>
+          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:10,marginBottom:14}}>
+            <div>
+              <div style={lbl}>体重 (kg)</div>
+              <input type="number" inputMode="decimal" value={w} onChange={e=>setW(e.target.value)}
+                     placeholder="65.0" style={inp}/>
+            </div>
+            <div>
+              <div style={lbl}>体脂肪率 (%) ・任意</div>
+              <input type="number" inputMode="decimal" value={bf} onChange={e=>setBf(e.target.value)}
+                     placeholder="—" style={inp}/>
+            </div>
+          </div>
+          {bmi != null && (
+            <div style={{padding:'10px 14px',background:C.card2,borderRadius:8,marginBottom:14,
+                         display:'flex',justifyContent:'space-between',alignItems:'center'}}>
+              <span style={{fontSize:12,color:C.sub}}>BMI（自動計算）</span>
+              <span style={{fontSize:15,fontWeight:700,color:C.accent}}>{bmi.toFixed(1)}</span>
+            </div>
+          )}
+          <button onClick={save}
+            style={{width:'100%',padding:14,border:'none',borderRadius:8,fontSize:15,fontWeight:700,
+                    cursor:'pointer',background:saved?'#00aa55':C.accent,color:'#fff',transition:'background .3s'}}>
+            {saved ? '✓ 保存しました' : '記録する'}
+          </button>
+        </div>
+      </div>
+
+      {/* グラフ */}
+      <div style={{background:C.card,borderRadius:12,border:`1px solid ${C.border}`,marginBottom:16,overflow:'hidden'}}>
+        <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',
+                     padding:'12px 16px',background:C.card2,borderBottom:`1px solid ${C.border}`}}>
+          <span style={{fontSize:14,fontWeight:700,color:C.text}}>体重の推移</span>
+          <div style={{display:'flex',gap:6}}>
+            {RANGES.map(([v,l]) => (
+              <button key={v} onClick={() => setRange(v)}
+                style={{padding:'5px 12px',borderRadius:14,border:'none',cursor:'pointer',
+                        fontSize:11,fontWeight:600,
+                        background:range===v?C.accent:C.card,color:range===v?'#fff':C.sub}}>{l}</button>
+            ))}
+          </div>
+        </div>
+        <div style={{padding:16}}>
+          <LineChart data={chartData} color={C.success} unit="kg" height={150}/>
+        </div>
+      </div>
+
+      {/* 履歴一覧 */}
+      <div style={{background:C.card,borderRadius:12,border:`1px solid ${C.border}`,overflow:'hidden'}}>
+        <div style={{padding:'12px 16px',background:C.card2,borderBottom:`1px solid ${C.border}`,
+                     fontSize:14,fontWeight:700,color:C.text}}>
+          記録履歴
+        </div>
+        {dates.length === 0 && (
+          <div style={{textAlign:'center',color:C.sub,padding:'40px 16px'}}>
+            <div style={{fontSize:36,marginBottom:10}}>⚖️</div>
+            <div style={{fontSize:14}}>まだ記録がありません</div>
+          </div>
+        )}
+        {dates.map(d => {
+          const r = weights[d];
+          return (
+            <div key={d} style={{display:'flex',justifyContent:'space-between',alignItems:'center',
+                                 padding:'13px 16px',borderBottom:`1px solid ${C.border}`}}>
+              <span style={{fontSize:13,color:C.sub,fontWeight:600}}>{fmtDate(d)}</span>
+              <div style={{display:'flex',alignItems:'baseline',gap:10}}>
+                <span><span style={{fontWeight:700,fontSize:16,color:C.text}}>{r.weight}</span>
+                      <span style={{fontSize:11,color:C.sub}}> kg</span></span>
+                {r.bodyFat != null && (
+                  <span><span style={{fontWeight:600,fontSize:13,color:C.sub}}>{r.bodyFat}</span>
+                        <span style={{fontSize:11,color:C.sub}}>% 体脂肪</span></span>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/* ════════════════════════════════════════════════════════════════
+   設定タブ（身体情報・TDEE・APIキー・目標タイプ）
+   ════════════════════════════════════════════════════════════════ */
+function SettingsTab({ body, update }) {
+  const [draft, setDraft] = useState(body);
+  const [saved, setSaved] = useState(false);
+  const [apiKey, setApiKey] = useState(loadApiKey);
+  const [apiKeyDraft, setApiKeyDraft] = useState(loadApiKey);
+  const [showKey, setShowKey] = useState(false);
+  const [keySaved, setKeySaved] = useState(false);
+
+  const set = (k,v) => setDraft(d => ({...d,[k]:v}));
+  const save = () => { update(draft); setSaved(true); setTimeout(()=>setSaved(false),2000); };
+  const saveKey = () => {
+    const k = apiKeyDraft.trim();
+    saveApiKey(k); setApiKey(k);
+    setKeySaved(true); setTimeout(()=>setKeySaved(false),2000);
+  };
+
+  const h=parseFloat(draft.height)||0, w=parseFloat(draft.weight)||0,
+        age=parseInt(draft.age)||0, gender=draft.gender||'男性',
+        act=draft.activityLevel||'普通', goalType=draft.goalType||'維持',
+        tgtW=parseFloat(draft.targetWeight)||0, tgtDate=draft.targetDate||'';
+
+  const targets = calcTargets(draft);
+  let weeklyChange = null, paceWarning = '';
+  if (targets && tgtW > 0 && tgtDate) {
+    const weeks = (new Date(tgtDate+'T00:00:00') - new Date()) / 604800000;
+    if (weeks > 0) {
+      weeklyChange = (tgtW - w) / weeks;
+      if (goalType==='増量' && weeklyChange>=0.5) paceWarning='増量ペースが速すぎます（週0.5kg以上）。脂肪が増えやすくなります。';
+      else if (goalType==='減量' && weeklyChange<=-1) paceWarning='減量ペースが速すぎます（週1kg以上）。筋肉量が減少するリスクがあります。';
+    }
+  }
+
+  const inp={width:'100%',padding:'12px 14px',border:`1px solid ${C.border2}`,borderRadius:8,fontSize:15,background:C.card2,color:C.text};
+  const CW=({title,children})=>(
+    <div style={{background:C.card,borderRadius:12,border:`1px solid ${C.border}`,marginBottom:12,overflow:'hidden'}}>
+      <div style={{padding:'12px 16px',background:C.card2,borderBottom:`1px solid ${C.border}`,fontSize:14,fontWeight:700,color:C.text}}>{title}</div>
+      <div style={{padding:16}}>{children}</div>
+    </div>
+  );
+  const RR=({label,value,accent,last})=>(
+    <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',padding:'11px 0',
+                 borderBottom:last?'none':`1px solid ${C.border}`}}>
+      <span style={{color:C.sub,fontSize:13}}>{label}</span>
+      <span style={{color:accent?C.accent:C.text,fontSize:15,fontWeight:700}}>{value}</span>
+    </div>
+  );
+
+  return (
+    <div style={{padding:16,paddingBottom:36,background:C.bg,minHeight:'100%'}}>
+      <div style={{fontSize:11,color:C.sub,letterSpacing:2,marginBottom:16,fontWeight:600}}>SETTINGS</div>
+
+      {/* 目標タイプ */}
+      <CW title="目標タイプ">
+        <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8,marginBottom:goalType?12:0}}>
+          {Object.keys(GOAL_ADVICE).map(g => (
+            <button key={g} onClick={() => set('goalType',g)}
+              style={{padding:'11px 8px',borderRadius:8,border:'none',cursor:'pointer',fontSize:14,fontWeight:600,
+                      background:goalType===g?C.accent:C.card2,color:goalType===g?'#fff':C.sub}}>{g}</button>
+          ))}
+        </div>
+        {draft.goalType && (
+          <div style={{padding:'10px 14px',background:C.card2,borderRadius:8,
+                       borderLeft:`3px solid ${C.accent}`,fontSize:13,color:C.text,lineHeight:1.6}}>
+            {GOAL_ADVICE[draft.goalType]}
+          </div>
+        )}
+      </CW>
+
+      {/* 身体情報 */}
+      <CW title="身体情報">
+        <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:10,marginBottom:14}}>
+          <div><div style={{fontSize:11,color:C.sub,fontWeight:600,marginBottom:6,letterSpacing:.5}}>身長 (cm)</div>
+            <input type="number" defaultValue={draft.height||''} placeholder="170" onBlur={e=>set('height',e.target.value)} style={inp}/></div>
+          <div><div style={{fontSize:11,color:C.sub,fontWeight:600,marginBottom:6,letterSpacing:.5}}>現在体重 (kg)</div>
+            <input type="number" defaultValue={draft.weight||''} placeholder="70" onBlur={e=>set('weight',e.target.value)} style={inp}/></div>
+        </div>
+        <div style={{marginBottom:14}}>
+          <div style={{fontSize:11,color:C.sub,fontWeight:600,marginBottom:6,letterSpacing:.5}}>年齢</div>
+          <input type="number" defaultValue={draft.age||''} placeholder="25" onBlur={e=>set('age',e.target.value)} style={{...inp,width:'48%'}}/>
+        </div>
+        <div style={{marginBottom:14}}>
+          <div style={{fontSize:11,color:C.sub,fontWeight:600,marginBottom:8,letterSpacing:.5}}>性別</div>
+          <div style={{display:'flex',gap:8}}>
+            {['男性','女性'].map(g=>(
+              <button key={g} onClick={()=>set('gender',g)}
+                style={{flex:1,padding:'11px',borderRadius:8,border:'none',cursor:'pointer',fontSize:14,fontWeight:600,
+                        background:gender===g?C.accent:C.card2,color:gender===g?'#fff':C.sub}}>{g}</button>
+            ))}
+          </div>
+        </div>
+        <div>
+          <div style={{fontSize:11,color:C.sub,fontWeight:600,marginBottom:8,letterSpacing:.5}}>活動レベル</div>
+          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8}}>
+            {Object.keys(ACTIVITY_FACTORS).map(a=>(
+              <button key={a} onClick={()=>set('activityLevel',a)}
+                style={{padding:'10px 6px',borderRadius:8,border:'none',cursor:'pointer',fontSize:13,fontWeight:600,
+                        background:act===a?C.accent:C.card2,color:act===a?'#fff':C.sub}}>{a}</button>
+            ))}
+          </div>
+        </div>
+      </CW>
+
+      {/* 目標設定 */}
+      <CW title="目標設定">
+        <div style={{marginBottom:14}}>
+          <div style={{fontSize:11,color:C.sub,fontWeight:600,marginBottom:6,letterSpacing:.5}}>目標体重 (kg)</div>
+          <div style={{display:'flex',alignItems:'center',gap:10}}>
+            <input type="number" defaultValue={draft.targetWeight||''} placeholder="65" onBlur={e=>set('targetWeight',e.target.value)} style={{...inp,flex:1}}/>
+            <span style={{color:C.sub,fontSize:15,fontWeight:600,flexShrink:0}}>kg</span>
+          </div>
+        </div>
+        <div>
+          <div style={{fontSize:11,color:C.sub,fontWeight:600,marginBottom:6,letterSpacing:.5}}>目標達成期限</div>
+          <input type="date" value={draft.targetDate||''} onChange={e=>set('targetDate',e.target.value)} style={inp}/>
+        </div>
+      </CW>
+
+      {/* 計算結果（TDEE・推奨PFC） */}
+      {targets && (
+        <div style={{background:C.card,borderRadius:12,border:`1px solid ${C.border}`,marginBottom:20,overflow:'hidden'}}>
+          <div style={{height:3,background:`linear-gradient(90deg, ${C.accent}, ${C.success})`}}/>
+          <div style={{padding:'12px 16px',background:C.card2,borderBottom:`1px solid ${C.border}`,fontSize:14,fontWeight:700,color:C.text}}>計算結果</div>
+          <div style={{padding:'0 16px'}}>
+            <RR label="基礎代謝 (BMR)" value={`${targets.bmr.toLocaleString()} kcal`} accent/>
+            <RR label="1日の消費カロリー (TDEE)" value={`${targets.tdee.toLocaleString()} kcal`} accent/>
+            <RR label="推奨摂取カロリー" value={`${targets.recCal.toLocaleString()} kcal`}/>
+            {weeklyChange!==null && <RR label="週あたり体重変化目標" value={`${weeklyChange>=0?'+':''}${weeklyChange.toFixed(2)} kg/週`}/>}
+            <RR label="タンパク質" value={`${targets.prot} g/日`}/>
+            <RR label="脂質" value={`${targets.fat} g/日`}/>
+            <RR label="炭水化物" value={`${targets.carb} g/日`} last/>
+          </div>
+          {paceWarning && (
+            <div style={{margin:'0 16px 16px',padding:'10px 14px',background:'rgba(255,68,68,.1)',
+                         border:'1px solid rgba(255,68,68,.3)',borderRadius:8,fontSize:13,color:'#ff8888',lineHeight:1.5}}>
+              ⚠️ {paceWarning}
+            </div>
+          )}
+        </div>
+      )}
+
+      <button onClick={save}
+        style={{width:'100%',padding:15,border:'none',borderRadius:10,fontSize:15,fontWeight:700,cursor:'pointer',
+                marginBottom:28,background:saved?'#00aa55':C.accent,color:'#fff',transition:'background .3s'}}>
+        {saved?'✓ 保存しました':'身体情報を保存'}
+      </button>
+
+      {/* Claude APIキー */}
+      <CW title="Claude APIキー（食事スキャン用）">
+        {!apiKey && (
+          <div style={{padding:'12px 14px',borderRadius:10,marginBottom:14,lineHeight:1.6,fontSize:13,
+                       background:'rgba(0,136,255,.1)',border:`1px solid rgba(0,136,255,.3)`,color:C.success}}>
+            ℹ️ 食事タブの「スキャンして追加」を使うにはAPIキーが必要です
+          </div>
+        )}
+        <div style={{fontSize:12,color:C.sub,marginBottom:12,lineHeight:1.6}}>
+          <a href="https://console.anthropic.com/" target="_blank" rel="noopener noreferrer"
+            style={{color:C.accent}}>Anthropic Console</a>{' '}
+          でAPIキーを取得してください。キーはこのデバイスのみに保存されます。
+        </div>
+        <div style={{position:'relative',marginBottom:14}}>
+          <input
+            type={showKey ? 'text' : 'password'}
+            value={apiKeyDraft}
+            onChange={e => setApiKeyDraft(e.target.value)}
+            onKeyDown={e => e.key==='Enter' && saveKey()}
+            placeholder="sk-ant-..."
+            style={{width:'100%',padding:'12px 44px 12px 14px',
+                    border:`1px solid ${C.border2}`,borderRadius:8,fontSize:13,
+                    background:C.card2,color:C.text,fontFamily:'monospace'}}
+          />
+          <button onClick={() => setShowKey(s => !s)}
+            style={{position:'absolute',right:10,top:'50%',transform:'translateY(-50%)',
+                    background:'none',border:'none',color:C.sub,cursor:'pointer',
+                    fontSize:16,padding:'4px',lineHeight:1}}>
+            {showKey ? '🙈' : '👁️'}
+          </button>
+        </div>
+        <button onClick={saveKey}
+          style={{width:'100%',padding:14,borderRadius:8,border:'none',fontSize:15,fontWeight:700,
+                  cursor:'pointer',color:'#fff',transition:'background .3s',
+                  background: keySaved ? '#00aa55' : C.accent}}>
+          {keySaved ? '✓ 保存しました' : 'APIキーを保存'}
+        </button>
+        <div style={{marginTop:14,padding:'10px 12px',background:C.card2,borderRadius:8,
+                     fontSize:12,color:C.sub,lineHeight:1.6}}>
+          💡 使用モデル: claude-haiku-4-5（高速・低コスト）
+        </div>
+      </CW>
+    </div>
+  );
+}
+
+/* ════════════════════════════════════════════════════════════════
+   エントリーポイント
+   ════════════════════════════════════════════════════════════════ */
+createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>
